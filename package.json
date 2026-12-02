@@ -43,14 +43,10 @@
         "displayName": "OpenCode",
         "description": "The OpenCode provider: a Go subscription by default, over Responses, Chat, Messages or the Gemini API, with built-in prices and an allowance panel."
       }
-    },
-    "screenshots": [
-      "assets/screenshots/01-cover.webp"
-    ]
+    }
   },
   "files": [
     "assets/icon.png",
-    "assets/screenshots",
     "src",
     "dist",
     "docs",

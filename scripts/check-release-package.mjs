@@ -78,12 +78,17 @@ for (const field of ['webUiClient', 'webUiStyle']) {
   }
 }
 
-for (const shot of pkg.cortico?.screenshots ?? []) {
-  requireNonEmpty(shot, 'cortico.screenshots item');
+if (Array.isArray(pkg.cortico?.screenshots) && pkg.cortico.screenshots.length > 0) {
+  errors.push('cortico.screenshots must not be bundled in npm package; host README gallery on R2 instead');
 }
 
 for (const rel of files.keys()) {
-  if (/\.(?:tgz|log)$/i.test(rel) || /(?:^|\/)\.env(?:\.|$)/i.test(rel) || /^data\//.test(rel)) {
+  if (
+    /\.(?:tgz|log)$/i.test(rel) ||
+    /(?:^|\/)\.env(?:\.|$)/i.test(rel) ||
+    /^data\//.test(rel) ||
+    /^(?:assets|docs)\/screenshots\//i.test(rel)
+  ) {
     errors.push(`Forbidden artifact leaked into tarball: ${rel}`);
   }
 }

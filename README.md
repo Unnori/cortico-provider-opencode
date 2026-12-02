@@ -37,7 +37,13 @@
 
 ---
 
-## 核心能力
+<!-- UNNORI-GALLERY:START -->
+<p align="center">
+  <img src="https://img.sqnori.com/readme/screenshots/opencode/01-cover.webp" width="840" alt="OpenCode 宣传首图" />
+</p>
+<!-- UNNORI-GALLERY:END -->
+
+## ✨ 核心能力
 
 - **四协议统一接入**：单条端点按 `options.protocol` 自由切换 `chat`（默认）、`responses`、`anthropic`（Messages）与 `gemini`，覆盖文本、推理、工具调用与原生多模态附件。
 - **Go 订阅与按量余额双轨计费**：默认走 `go` 订阅额度，也可切 `balance` 按量余额；留空时根据粘贴地址自动识别，不把余额端点误刷进订阅路径。
@@ -47,11 +53,11 @@
 
 ---
 
-## 30 秒本地启用
+## 🚀 30 秒本地启用
 
 ### 1. 安装扩展
 
-- **Coopanion / Cortico WebUI**：切换至 **高级模式 → 模型供应商 → 扩展市场**，搜索或输入包名 `cortico-provider-opencode`（可带版本号，如 `cortico-provider-opencode@0.7.3`），安装后重启进程生效。
+- **Cortico / Coopanion WebUI**：切换至 **高级模式 → 模型供应商 → 扩展市场**，搜索或输入包名 `cortico-provider-opencode`（可带版本号，如 `cortico-provider-opencode@0.7.3`），安装后重启进程生效。
 - **本地源码开发**：在扩展安装页直接填入本包目录的绝对路径挂载本地目录，改完源码后重启进程生效。
 
 ### 2. 配置端点地址与计费账户
@@ -75,7 +81,7 @@
 
 ---
 
-## 协议选型与思考档位
+## 🔌 协议选型与思考档位
 
 > <img src="https://img.sqnori.com/stickers/Nori_idea.webp" width="58" align="left" alt="Nori 亮起小灯泡" />
 > <strong>为什么默认选 <code>chat</code></strong>：在 100k 上下文实测中，<code>chat</code> 首字节 2.3 秒、总耗时 3.5 秒；<code>responses</code> 首字节 5.5 秒、总耗时 6.0 秒。Go 侧多数模型原路走 Chat Completions，免去网关逐条翻译上下文的额外开销。<br clear="left" />
@@ -91,16 +97,16 @@
 
 ---
 
-## 模型输入与原生附件
+## 🖼️ 模型输入与原生附件
 
 「获取模型列表」读取网关 `modalities.input`、上下文与 `cost` 声明（缺失字段从 `models.dev` 对应账户段补充，内置 2026-11-17 公开快照兜底）。选定模型后按声明自动发送附件；「模型输入与计价」面板并排提供**图片、音频、视频、PDF / 文件**四个拨动开关，其中图片开关直接接管并写入宿主 `multimodal` 字段（面板渲染后仅在当前 OpenCode 连接页自动隐藏上方「模型与生成」中重复的「接受图片」入口，其他模型供应商不受影响），其余分别对应 `options.inputAudio`、`options.inputVideo`、`options.inputFiles`，全部关闭可设 `options.attachments: "off"`。
 
-| 协议 | 原生附件支持范围 |
-| :--- | :--- |
-| `chat` | 图片（`image_url`）、PDF（`file`）；音视频限定为原生 `gemini` |
-| `responses` | 图片（`input_image`）、受支持的 PDF / 文本与办公文档（`input_file`）；音视频限定为原生 `gemini` |
-| `anthropic` | 图片（`image`）、PDF / `text/plain`（`document`）；工具回执内保留原生内容块；不发音视频 |
-| `gemini` | 模型声明支持的图片、原生音频（保留源字节，识别 MP3 别名、Ogg Opus 与带 ID3 的 AAC）、视频、PDF 等均走 `inlineData` |
+| 协议 | 图片 | 文档 | 音频 | 视频 | 编码格式与说明 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `chat` | ✅ | ✅ | ❌ | ❌ | 图片走 `image_url`，PDF 走 `file`；音视频限定为原生 `gemini` |
+| `responses` | ✅ | ✅ | ❌ | ❌ | 图片走 `input_image`，受支持的 PDF / 文本与办公文档走 `input_file` |
+| `anthropic` | ✅ | ✅ | ❌ | ❌ | 图片走 `image`，PDF / `text/plain` 走 `document`；工具回执内保留原生内容块 |
+| `gemini` | ✅ | ✅ | ✅ | ✅ | 模型声明支持的图片、原生音频（保留源字节，识别 MP3 别名 / Ogg Opus / 带 ID3 的 AAC）、视频与 PDF 均走 `inlineData` |
 
 - **最新批次发送窗口（`0.7.1+`）**：原生附件仅随最新一批投递及其工具循环发送；下一批用户消息或 Core 外部事件到达后，旧附件只保留说明文字、引用与既有回答，不再重复传输原始字节，也不改写存储历史。追问原文件细节时，由你重新上传或由 World/工具重新附带原 blob 句柄即可。
 - **字节与尺寸护栏**：按真实文件头校验（不轻信扩展名/MIME），单附件上限 **20 MiB**，单请求媒体合计上限 **40 MiB**；图片长边上限为少于 15 张 **8192 px**、15 张及以上 **4096 px**（仅解析 PNG/JPEG/WebP 文件头，不解码像素）。
@@ -116,20 +122,20 @@
 
 ---
 
-## 价目与订阅额度面板
+## 💰 价目与订阅额度面板
+
+> <img src="https://img.sqnori.com/stickers/Nori_peek.webp" width="58" align="left" alt="Nori 扶墙探头观察" />
+> <strong>安静看数不偷跑</strong>：打开订阅额度面板不会在后台擅自发网；先经本地只读 <code>state</code> 核对地址与已保存密钥，点击「立即刷新」成功读取官方额度后才开启每 5 分钟轮询，两次刷新之间由本机消耗账本平滑推进进度条。<br clear="left" />
 
 端点编辑页的段落按 **连接 → 模型与生成 → 订阅额度 → 模型输入与计价 → 协议** 顺序排列：
 
 - **自动计价与手填覆盖**：优先采用网关实时 `cost` 声明，其次内置 2026-11-17 快照与官方价表，覆盖未缓存输入、输出（含推理）、缓存读取、不同时长缓存写入及音视频模态费率，完整 JSON 保留上下文阶梯与峰谷时段规则；未声明费率保持留空而不猜为免费。点「恢复自动价格」可清除当前模型与通配覆盖，其他模型专用覆盖不受影响。
 - **Go 折算与余额分离**：`balance` 计入 `marginal`（实际余额支出），`go` 计入 `equivalent`（订阅折算额）。新建 Go 端点默认开启「同步 Go 折算额到『实际支出』」（`options.mirrorGoSpend`），手填实际支出费率优先；当网关明确回报某次请求已由 Console 余额扣费（如 Go 超额转余额）时，「实际支出」直接记录网关美元金额，且不重复计入 Go 额度估算。
-- **订阅额度面板（仅 Go）**：显示每 5 小时、每周、每月三个窗口的进度条与重置倒计时：
-  - 打开面板时不主动发网；先经本地只读 `state` 检查地址、账户与已保存密钥状态；
-  - 点击「立即刷新」读取 [OpenCode Go 官方额度接口](https://opencode.ai/docs/console/go/#usage) 成功后，才开启每 5 分钟轮询；
-  - 两次查询之间按本机账本消耗推进进度条（5 小时占月额度 20%、每周 50%、每月 100%），脚注标明「含本机消耗估算」，下一次网关读数到达即覆盖校正。
+- **订阅额度面板（仅 Go）**：展示每 5 小时、每周、每月三个窗口的进度条与重置倒计时，数据源为 [OpenCode Go 官方额度接口](https://opencode.ai/docs/console/go/#usage)；两次查询之间按本机账本消耗估算推进（5 小时占月额度 20%、每周 50%、每月 100%），脚注标明「含本机消耗估算」，下一次网关读数到达即覆盖校正。
 
 ---
 
-## 多密钥轮转与安全隐私边界
+## 🛡️ 多密钥轮转与安全隐私边界
 
 > <img src="https://img.sqnori.com/stickers/Nori_plead.webp" width="58" align="left" alt="Nori 拜托提醒" />
 > <strong>安全提醒</strong>：公网地址禁止使用明文 <code>http://</code>（仅放行本机回环与 RFC1918 局域网地址）；模型列表、模型资料与额度查询全部拒绝 HTTP 重定向并设 20 秒超时与流式字节封顶；错误正文在截断前会先脱敏密钥、<code>Bearer</code>/<code>sk-</code>/<code>AIza</code> 令牌前缀、代理凭证与邮箱。<br clear="left" />
@@ -139,7 +145,7 @@
 
 ---
 
-## Cortico 契约、Tags 与 Philosophy 对齐
+## 🧩 Cortico 契约、Tags 与 Philosophy 对齐
 
 1. **四层边界与自描述契约**：严格作为 `kind = "provider"`（API v6）扩展运行，随包附带与代码同步校验的 [describe.json](./describe.json)。不预设默认模型名，不触碰 Persona、Memory 或任何 World 配置与数据；在 `create()` 声明 `handlesRefusedAttachments: true` 与 `stop()`，与框架 `ProviderRegistry` 清晰划分职责。
 2. **Cortico Tags 留空说明**：`cortico.tags` 为 `[]`。对照官方 `TAGS.md` 词表：模型供应商自身 API Key 不属于 `requires-key`，仅访问所配置的模型端点与公开元数据不属于 `internet`，且本扩展调用的是 OpenCode Console/Go 文档化公开接口，不属于 `unofficial-api`。
@@ -167,7 +173,7 @@
 
 ### 多语言与外部用户 AI 翻译槽位
 
-操作者界面内置简体中文（`zh` 主源）、英文（`en`）与繁体中文（`zh-Hant`），其余语种经 Cortico 官方 `pick()` 回退。若需要其他语种（如 `ja`、`ko`、`fr` 等），可将翻译后的平铺 JSON（参考包内只读 `src/locales/zh.json` 与 `src/locales/en.json`）放入 npm 包外持久目录：
+WebUI 界面内置简体中文（`zh` 主源）、英文（`en`）与繁体中文（`zh-Hant`），其余语种经 Cortico 官方 `pick()` 回退。若需要其他语种（如 `ja`、`ko`、`fr` 等），可将翻译后的平铺 JSON（参考包内只读 `src/locales/zh.json` 与 `src/locales/en.json`）放入 npm 包外持久目录：
 
 ```text
 <部署根>/providers/_locales/opencode/<lang>.json
@@ -182,7 +188,7 @@
 | `OpenCode usage: HTTP 401` | 报错中的 `[key sent via bearer, N chars]` / `[no key]` 会标明密钥是否发出；推理可用不代表额度可读，请核对工作区是否开通 Go 订阅或改用同一密钥。模块会自动补试 `x-api-key` 并记住有效头。 |
 | `400 Model is unavailable` | 所选模型不在当前计费账户清单中（如把仅限 `balance` 的模型发到了 `go` 端点）。切换 `options.billing` 或换用该账户可用模型。 |
 | 音视频开关置灰 | 音视频仅在显式选择 `options.protocol: gemini` 且模型声明支持时开放，扩展不会擅自切换协议。 |
-| 找不到额度面板 | Provider 面板作为端点编辑页段落展示，需在 Coopanion / Cortico 中切换到**高级模式**查看。 |
+| 找不到额度面板 | Provider 面板作为端点编辑页段落展示，需在 Cortico / Coopanion WebUI 中切换到**高级模式**查看。 |
 
 ### 已知限制
 

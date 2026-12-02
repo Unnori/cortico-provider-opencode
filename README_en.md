@@ -5,7 +5,7 @@
 <h1 align="center">OpenCode Provider · cortico-provider-opencode</h1>
 
 <p align="center">
-  One clean Cortico / Coopanion endpoint for the OpenCode Console gateway — defaults to Go subscription allowance, speaks Responses, Chat, Messages and Gemini, and ships with built-in pricing, multimodal guards and a live allowance panel.
+  One clean Cortico / Coopanion endpoint for the OpenCode Console gateway — defaults to Go subscription allowance, speaks Chat, Responses, Messages and Gemini, and ships with built-in pricing, multimodal guards and a live allowance panel so your Coo stays steady and transparent on spend.
 </p>
 
 <p align="center">
@@ -37,7 +37,13 @@
 
 ---
 
-## Key Capabilities
+<!-- UNNORI-GALLERY:START -->
+<p align="center">
+  <img src="https://img.sqnori.com/readme/screenshots/opencode/01-cover.webp" width="840" alt="OpenCode Cover" />
+</p>
+<!-- UNNORI-GALLERY:END -->
+
+## ✨ Key Capabilities
 
 - **Four Protocols Over One Endpoint**: Switch freely between `chat` (default), `responses`, `anthropic` (Messages) and `gemini` via `options.protocol`, supporting text, reasoning, tool calls and native multimodal attachments.
 - **Go Subscription & Console Balance Billing**: Defaults to `go` subscription allowance and also supports pay-as-you-go `balance`; when left blank, billing is inferred from the pasted gateway URL so balance URLs never silently route to Go.
@@ -47,11 +53,11 @@
 
 ---
 
-## 30-Second Setup
+## 🚀 30-Second Setup
 
 ### 1. Install the Extension
 
-- **Coopanion / Cortico WebUI**: Switch to **Advanced Mode → Model connections → Extension market**, search or enter `cortico-provider-opencode` (or pin a version such as `cortico-provider-opencode@0.7.3`), then restart the process.
+- **Cortico / Coopanion WebUI**: Switch to **Advanced Mode → Model connections → Extension market**, search or enter `cortico-provider-opencode` (or pin a version such as `cortico-provider-opencode@0.7.3`), then restart the process.
 - **Local Development**: Paste the absolute directory path of this package in the extension installer to mount locally, then restart after code edits.
 
 ### 2. Configure Gateway URL & Billing Account
@@ -74,7 +80,7 @@ You do not need to type a model name before fetching the list: `normalize()` dro
 
 ---
 
-## Protocols & Thinking Tiers
+## 🔌 Protocols & Thinking Tiers
 
 > <img src="https://img.sqnori.com/stickers/Nori_idea.webp" width="58" align="left" alt="Nori idea sticker" />
 > <strong>Why <code>chat</code> is the default</strong>: On a 100k-token context benchmark, <code>chat</code> reached first byte in 2.3s (3.5s total) versus 5.5s (6.0s total) on <code>responses</code>, because most Go models are Chat-native and skip item-by-item gateway translation.<br clear="left" />
@@ -90,16 +96,16 @@ You do not need to type a model name before fetching the list: `normalize()` dro
 
 ---
 
-## Model Inputs & Native Attachments
+## 🖼️ Model Inputs & Native Attachments
 
 Fetching the model list reads gateway `modalities.input`, limits and `cost` declarations (supplemented from `models.dev` when fields are missing, backed by a bundled 2026-11-17 snapshot). The **Model inputs and pricing** panel provides four unified toggle switches (**Images, Audio, Video, PDF / files**): the image toggle directly owns the host's `multimodal` flag (automatically hiding the duplicate "Accept images" switch under Model and generation inside the active OpenCode editor once rendered, leaving all other providers untouched), while audio/video/files map to `options.inputAudio`, `options.inputVideo`, and `options.inputFiles` (`options.attachments: "off"` disables all native attachments).
 
-| Protocol | Native Attachment Support |
-| :--- | :--- |
-| `chat` | Images (`image_url`), PDF (`file`); audio/video restricted to native `gemini` |
-| `responses` | Images (`input_image`), supported PDF / text / document files (`input_file`); audio/video restricted to native `gemini` |
-| `anthropic` | Images (`image`), PDF / `text/plain` (`document`) including inside `tool_result.content`; no audio/video |
-| `gemini` | Model-declared images, native audio (raw bytes incl. MP3 aliases, Ogg Opus, ID3-tagged AAC), video and PDF via `inlineData` |
+| Protocol | Images | Docs | Audio | Video | Wire Format & Notes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `chat` | ✅ | ✅ | ❌ | ❌ | Images via `image_url`, PDF via `file`; audio/video restricted to native `gemini` |
+| `responses` | ✅ | ✅ | ❌ | ❌ | Images via `input_image`, supported PDF / text / document files via `input_file` |
+| `anthropic` | ✅ | ✅ | ❌ | ❌ | Images via `image`, PDF / `text/plain` via `document`, preserved inside `tool_result.content` |
+| `gemini` | ✅ | ✅ | ✅ | ✅ | Model-declared images, native audio (raw bytes incl. MP3 aliases, Ogg Opus, ID3-tagged AAC), video and PDF via `inlineData` |
 
 - **Latest-Batch Window (`0.7.1+`)**: Raw attachment bytes are sent only with the latest delivery batch and its tool loop. Subsequent user turns or external events keep fallback text and references for older attachments without re-sending bytes or mutating stored history.
 - **Byte & Dimension Guards**: Sniffs actual file headers; caps individual attachments at **20 MiB** and total media per request at **40 MiB**; enforces image long-side limits of **8192 px** (`< 15` images) or **4096 px** (`>= 15` images) by inspecting PNG/JPEG/WebP headers without pixel decoding.
@@ -115,17 +121,20 @@ Fetching the model list reads gateway `modalities.input`, limits and `cost` decl
 
 ---
 
-## Pricing & Subscription Allowance Panel
+## 💰 Pricing & Subscription Allowance Panel
+
+> <img src="https://img.sqnori.com/stickers/Nori_peek.webp" width="58" align="left" alt="Nori peek sticker" />
+> <strong>Quiet by Default</strong>: Opening the subscription allowance panel never fires background network calls; it checks local read-only <code>state</code> first, starts 5-minute polling only after a successful manual <strong>Refresh now</strong>, and smoothly estimates progress from the local spend ledger in between.<br clear="left" />
 
 Endpoint editor sections render in order: **Connection → Model and generation → Subscription allowance → Model inputs and pricing → Protocol**.
 
 - **Automatic Rates & Overrides**: Prefers live gateway `cost` declarations, falling back to the 2026-11-17 snapshot and legacy official price tables. Supports uncached input, output (incl. reasoning), cached read, duration-specific cache writes, modality rates, context tiers and peak-hour windows. Missing rates stay blank rather than pretending to be free.
 - **Go Equivalent vs Actual Spend**: `balance` records `marginal` cost and `go` records `equivalent` allowance usage. New Go drafts enable **Show Go estimates under Actual spend** (`options.mirrorGoSpend`) by default while letting manual `marginal` overrides win. When the gateway reports an actual Console balance debit (e.g., Go overage billed to balance), Actual spend records the gateway's exact USD charge and excludes it from local Go allowance estimates.
-- **Subscription Allowance Panel (Go Only)**: Displays 5-hour, weekly and monthly usage bars with reset countdowns. Opening the panel never makes a network call; pressing **Refresh now** queries [OpenCode Go Usage](https://opencode.ai/docs/console/go/#usage) and starts 5-minute polling on success. Between reads, bars advance smoothly using the local spend ledger (5h = 20%, weekly = 50%, monthly = 100% of the model's monthly allowance).
+- **Subscription Allowance Panel (Go Only)**: Displays 5-hour, weekly and monthly usage bars with reset countdowns backed by [OpenCode Go Usage](https://opencode.ai/docs/console/go/#usage). Between live reads, bars advance smoothly using the local spend ledger (5h = 20%, weekly = 50%, monthly = 100% of the monthly allowance) and recalibrate on the next gateway response.
 
 ---
 
-## Multi-Key Rotation & Security Boundaries
+## 🛡️ Multi-Key Rotation & Security Boundaries
 
 > <img src="https://img.sqnori.com/stickers/Nori_plead.webp" width="58" align="left" alt="Nori security reminder" />
 > <strong>Security Guardrails</strong>: Public hosts reject plain <code>http://</code> (loopback and RFC1918 LAN only); model listing, metadata lookup and usage reads reject HTTP redirects with 20s timeouts and streaming byte caps; upstream errors redact exact secrets, common token prefixes (<code>Bearer</code>, <code>sk-</code>, <code>AIza</code>), proxy credentials and emails before truncation.<br clear="left" />
@@ -135,7 +144,7 @@ Endpoint editor sections render in order: **Connection → Model and generation 
 
 ---
 
-## Cortico Contract, Tags & Philosophy Alignment
+## 🧩 Cortico Contract, Tags & Philosophy Alignment
 
 1. **Layer Boundary & Self-Description**: Pure `kind = "provider"` (API v6) extension with verified [describe.json](./describe.json). Presets no default model name, never reads Persona/Memory/World data, and declares `handlesRefusedAttachments: true` + `stop()` for clean lifecycle ownership with `ProviderRegistry`.
 2. **Why `cortico.tags` Is Empty**: Per official `TAGS.md`, a provider's own API key does not qualify for `requires-key`, talking only to the configured model endpoint does not qualify for `internet`, and all gateway endpoints used are documented OpenCode Console/Go APIs (not `unofficial-api`).
@@ -163,7 +172,7 @@ Endpoint editor sections render in order: **Connection → Model and generation 
 
 ### Localization & External User AI Translation Slots
 
-Operator UI ships with Simplified Chinese (`zh`, source of truth), English (`en`) and Traditional Chinese (`zh-Hant`), falling back cleanly across all 11 Cortico languages via `pick()`. To add custom or AI-translated UI copy for other languages (e.g., `ja`, `ko`, `fr`) without losing edits on package upgrades, place a flat JSON file outside `node_modules` at:
+WebUI copy ships with Simplified Chinese (`zh`, source of truth), English (`en`) and Traditional Chinese (`zh-Hant`), falling back cleanly across all 11 Cortico languages via `pick()`. To add custom or AI-translated UI copy for other languages (e.g., `ja`, `ko`, `fr`) without losing edits on package upgrades, place a flat JSON file outside `node_modules` at:
 
 ```text
 <deployment-root>/providers/_locales/opencode/<lang>.json
@@ -178,7 +187,7 @@ Overrides are hot-reloaded behind 5 runtime guardrails (language allowlist, 256 
 | `OpenCode usage: HTTP 401` | Diagnostic shows `[key sent via bearer, N chars]` or `[no key]`. An inference key does not always carry Go usage access — confirm the workspace has a Go subscription or use the key OpenCode uses. The module also retries once with `x-api-key`. |
 | `400 Model is unavailable` | The picked model is not listed on the active billing account (e.g., calling a balance-only model on `go`). Switch `options.billing` or pick an available model. |
 | Audio/Video switches disabled | Audio and video require explicit `options.protocol: gemini` plus model declaration; the extension never switches protocols silently. |
-| Allowance panel not visible | Provider panels render inside the endpoint editor in **Advanced Mode**. |
+| Allowance panel not visible | Provider panels render inside the endpoint editor in **Advanced Mode** in the Cortico / Coopanion WebUI. |
 
 ### Known Limitations
 
