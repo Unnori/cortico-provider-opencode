@@ -16,6 +16,7 @@ import { billingOf, optionsOf } from '../options.ts';
 import { parseGateway } from '../address.ts';
 import { monthlyLimit, prices, type UsageWindow } from '../pricing.ts';
 import type { GoUsage, LocalSpend, UsageControl } from '../usage.ts';
+import { opencodeI18n } from '../locales/index.ts';
 import { opencodeText, type OpenCodeText } from '../strings.ts';
 
 export const ALLOWANCE_PANEL = 'allowance';
@@ -41,6 +42,8 @@ export interface ReadyState {
   ready: boolean;
   /** Why not, worded for the WebUI language; null when a read can go ahead. */
   reason: string | null;
+  /** Optional sanitized user-provided external locale overlay for the browser panel. */
+  localeOverlay?: Record<string, string>;
 }
 
 /** The chosen model's own facts: what it takes, and what the module charges for it. */
@@ -57,6 +60,10 @@ export interface ModelState {
     cacheWrite: number | null;
   };
 }
+
+export type ModelSettingsResponse = ModelSettings & {
+  localeOverlay?: Record<string, string>;
+};
 
 function nameOf(args: unknown[], t: OpenCodeText): string {
   const [raw] = args;
@@ -75,19 +82,42 @@ export function opencodeWebUi(host: ProviderWebUiHost): Partial<WebUiPageContrib
     panels: [
       blocks.endpoint,
       blocks.model,
-      { id: ALLOWANCE_PANEL, title: t.allowancePanel, description: t.allowancePanelHint, defaultOpen: true },
-      { id: MODEL_SETTINGS_PANEL, title: host.language === 'en' ? 'Model inputs and pricing' : '模型输入与计价', defaultOpen: true, getMethods: ['input-capabilities'] },
+      {
+        id: ALLOWANCE_PANEL,
+        title: t.allowancePanel,
+        description: t.allowancePanelHint,
+        defaultOpen: true,
+        getMethods: ['state', 'local', 'model'],
+      },
+      {
+        id: MODEL_SETTINGS_PANEL,
+        title: t.modelSettingsPanel,
+        description: t.modelSettingsPanelHint,
+        defaultOpen: true,
+        // `pricing-state` remains POST-only because it seeds `mirrorGoSpend: true` on brand-new Go drafts.
+        getMethods: ['input-capabilities'],
+      },
       blocks.protocol,
     ],
-    invoke: async (panel, method, args): Promise<AllowanceState | LocalState | ModelState | ReadyState | ModelSettings | InputCapabilities> => {
+    invoke: async (
+      panel,
+      method,
+      args,
+    ): Promise<AllowanceState | LocalState | ModelState | ReadyState | ModelSettingsResponse | InputCapabilities> => {
       if (panel === MODEL_SETTINGS_PANEL) {
         const name = nameOf(args, t);
-        const entry = host.entries().find(item => item.name === name)?.entry;
+        const entry = host.entries().find((item) => item.name === name)?.entry;
         if (!entry) throw new Error(t.instanceRequired);
         const facts = (host.instance(name).control as UsageControl | undefined)?.facts?.(entry.spec?.model ?? '');
+        const withOverlay = (settings: ModelSettings): ModelSettingsResponse => {
+          const overlay = opencodeI18n.clientOverlay(host.language);
+          return overlay ? { ...settings, localeOverlay: overlay } : settings;
+        };
         if (method === 'input-capabilities') {
           const { mimes = [] } = args[0] as { mimes?: unknown };
-          if (!Array.isArray(mimes) || mimes.length > 128 || mimes.some(mime => typeof mime !== 'string' || !mime.includes('/') || mime.length > 256)) throw new Error('Invalid MIME query');
+          if (!Array.isArray(mimes) || mimes.length > 128 || mimes.some((mime) => typeof mime !== 'string' || !mime.includes('/') || mime.length > 256)) {
+            throw new Error(t.invalidMimeQuery);
+          }
           return inputCapabilities(entry, facts, mimes);
         }
         if (method === 'pricing-state') {
@@ -96,33 +126,50 @@ export function opencodeWebUi(host: ProviderWebUiHost): Partial<WebUiPageContrib
           if (host.editing && name === 'draft' && entry.options === undefined && billingOf(entry) === 'go') {
             const draft = { ...entry, options: { mirrorGoSpend: true } };
             host.save(name, draft);
-            return modelSettings(draft, facts);
+            return withOverlay(modelSettings(draft, facts));
           }
-          return modelSettings(entry, facts);
+          return withOverlay(modelSettings(entry, facts));
         }
         const raw = args[0] as { model?: unknown; definitions?: unknown };
-        if (method !== 'pricing-mirror' && raw.model !== entry.spec?.model) throw new Error('Model changed; refresh pricing before applying');
+        if (method !== 'pricing-mirror' && raw.model !== entry.spec?.model) throw new Error(t.modelChanged);
         if (method === 'pricing-mirror') {
           const { enabled } = args[0] as { enabled?: unknown };
-          if (billingOf(entry) !== 'go' || typeof enabled !== 'boolean') throw new Error('Invalid Go estimate setting');
+          if (billingOf(entry) !== 'go' || typeof enabled !== 'boolean') throw new Error(t.invalidGoMirror);
           host.save(name, { ...entry, options: { ...entry.options, mirrorGoSpend: enabled } });
         } else if (method === 'input-save') {
           const value = args[0] as { kind?: unknown; enabled?: unknown };
-          if (!['image', 'audio', 'video', 'file'].includes(String(value.kind)) || typeof value.enabled !== 'boolean') throw new Error('Invalid input setting');
+          if (!['image', 'audio', 'video', 'file'].includes(String(value.kind)) || typeof value.enabled !== 'boolean') {
+            throw new Error(t.invalidInputSetting);
+          }
           const state = modelSettings(entry, facts);
-          if (value.enabled && !state.inputs.find(input => input.kind === value.kind)?.available) throw new Error('Input type is not supported by the model or protocol');
+          if (value.enabled && !state.inputs.find((input) => input.kind === value.kind)?.available) {
+            throw new Error(t.unsupportedInput);
+          }
           const options = { ...entry.options };
           if (value.enabled) options.attachments = 'auto';
-          if (value.kind !== 'image') options[value.kind === 'audio' ? 'inputAudio' : value.kind === 'video' ? 'inputVideo' : 'inputFiles'] = value.enabled;
+          if (value.kind !== 'image') {
+            options[value.kind === 'audio' ? 'inputAudio' : value.kind === 'video' ? 'inputVideo' : 'inputFiles'] = value.enabled;
+          }
           host.save(name, { ...entry, options, ...(value.kind === 'image' ? { multimodal: value.enabled } : {}) });
         } else if (method === 'pricing-reset') {
-          host.save(name, { ...entry, pricing: (entry.pricing ?? []).filter(definition => !definition.models.includes(String(raw.model)) && !definition.models.includes('*')) });
+          host.save(name, {
+            ...entry,
+            pricing: (entry.pricing ?? []).filter((definition) => !definition.models.includes(String(raw.model)) && !definition.models.includes('*')),
+          });
         } else if (method === 'pricing-save') {
           const definitions = validatePrices(raw.definitions, host.language);
-          if (definitions.some(definition => definition.models.length !== 1 || definition.models[0] !== raw.model)) throw new Error('Custom prices must name the selected model');
-          host.save(name, { ...entry, pricing: [...(entry.pricing ?? []).filter(definition => !definition.models.includes(String(raw.model)) && !definition.models.includes('*')), ...definitions] });
+          if (definitions.some((definition) => definition.models.length !== 1 || definition.models[0] !== raw.model)) {
+            throw new Error(t.customPricesModelMismatch);
+          }
+          host.save(name, {
+            ...entry,
+            pricing: [
+              ...(entry.pricing ?? []).filter((definition) => !definition.models.includes(String(raw.model)) && !definition.models.includes('*')),
+              ...definitions,
+            ],
+          });
         } else throw new Error(t.unknownMethod(method));
-        return modelSettings(host.entries().find(item => item.name === name)!.entry, facts);
+        return withOverlay(modelSettings(host.entries().find((item) => item.name === name)!.entry, facts));
       }
       if (panel !== ALLOWANCE_PANEL) throw new Error(t.unknownMethod(panel));
       if (method !== 'read' && method !== 'local' && method !== 'model' && method !== 'state') throw new Error(t.unknownMethod(method));
@@ -155,7 +202,8 @@ export function opencodeWebUi(host: ProviderWebUiHost): Partial<WebUiPageContrib
 
       // Everything below reads allowance, so the reasons it cannot be read are stated as a value rather
       // than thrown: the panel shows them calmly, and a fresh endpoint shows no error at all.
-      const blocked = (reason: string): ReadyState => ({ ready: false, reason });
+      const overlay = opencodeI18n.clientOverlay(host.language);
+      const blocked = (reason: string): ReadyState => (overlay ? { ready: false, reason, localeOverlay: overlay } : { ready: false, reason });
       const control = host.instance(name).control as UsageControl | undefined;
       if (method === 'state') {
         if (!parseGateway(entry.baseUrl)) return blocked(t.notGateway);
@@ -166,7 +214,7 @@ export function opencodeWebUi(host: ProviderWebUiHost): Partial<WebUiPageContrib
         if (host.editing) return blocked(t.notSaved);
         if (!entry.secret) return blocked(t.noSecretName);
         if (!control.hasKey()) return blocked(t.noSecretValue);
-        return { ready: true, reason: null };
+        return overlay ? { ready: true, reason: null, localeOverlay: overlay } : { ready: true, reason: null };
       }
 
       if (!parseGateway(entry.baseUrl)) throw new Error(t.notGateway);

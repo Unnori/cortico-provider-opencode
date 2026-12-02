@@ -1,3 +1,23 @@
+# Changelog
+
+## 0.7.3
+
+加固传输与目录缓存安全、修复面板异步竞态并解耦宿主样式、收口多语言与用户外部翻译槽位，并按 11 月 30 日后原价更新价目快照。
+
+### 安全与稳定性
+
+- 校验自定义服务地址时禁止公网明文 `http://` 传输密钥，仅允许本机回环与局域网使用明文 HTTP；错误正文截断前统一脱敏密钥、令牌前缀、代理凭证与邮箱 PII。
+- 声明 `handlesRefusedAttachments: true` 并接管 `413` 附件回退，避免与框架外层 `AttachmentFallback` 重复重试；补齐 Gemini `input token count ... exceeds` 上下文超长识别。
+- `OpenCodeGemini` 改为按 `AsyncLocalStorage` 隔离每请求路径，消除并发修改共享字段；`USER_AGENT` 直接同步 `package.json` 版本号。
+- 模型目录缓存改为 `0o700`/`0o600` 原子写入，补齐在途去重、`models.dev` 5 分钟失败退避、网关 5xx/断网降级、有界全局缓存与 `mtime` 签名防高频读盘，并实现 `ProviderInstance.stop()`。
+
+### WebUI、多语言、计费快照与发布资产
+
+- `allowance-panel` 与 `model-panel` 全面补齐 `ctx.signal.aborted` 卸载竞态守卫，声明 `allowance` 面板只读 `getMethods`；重构为 `.un-opencode-*` 轻融合样式、拨动开关与等宽数字排版，并在面板渲染后自动隐藏当前 OpenCode 页上方重复的「接受图片」开关以统一接管 `multimodal`。
+- 全部操作者文案收口至 `src/locales/{zh,en,zh-Hant}.json` 单一真源，补齐此前漏翻译的校验与面板报错，并支持 `<stateRoot>/_locales/opencode/<lang>.json` 五道护栏外部用户 AI 翻译覆写。
+- 按 2026 年 11 月 30 日后恢复原价同步 `gemini-4-argon` 与 `gemini-4-carbon` 价目快照；Gemini 音频附件识别 MP3 别名并保留 Ogg Opus 与带 ID3 的 AAC。
+- 升级 512×512 Provider 图标至 `assets/icon.png`，补齐市场封面截图、中英双语 README、`ASSETS_LICENSE.md`、CI 与 `.tgz` 打包校验。
+
 ## 0.7.2
 
 修复 Gemini 对话卡顿、OpenCode Go 费用统计和并发请求中的会话与密钥轮转问题。

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { ReadableStream } from 'node:stream/web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCatalog, pickFacts } from '../src/catalog.ts';
-import { auxiliarySignal, AUXILIARY_TIMEOUT_MS, readLimitedText } from '../src/http.ts';
+import { auxiliarySignal, AUXILIARY_TIMEOUT_MS, plainRemote, readLimitedText } from '../src/http.ts';
+import OPENCODE from '../src/index.ts';
 import { readUsage } from '../src/usage.ts';
 
 async function listen(handler: RequestListener): Promise<{ server: Server; url: string }> {
@@ -233,5 +234,16 @@ describe('model ids are dictionary keys', () => {
     } finally {
       rmSync(cacheDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('remote plain-HTTP protection', () => {
+  it('blocks plain HTTP on public hosts while allowing loopback and LAN', () => {
+    expect(plainRemote('http://opencode.ai/inference/go/openai/v1')).toBe(true);
+    expect(plainRemote('https://opencode.ai/inference/go/openai/v1')).toBe(false);
+    expect(plainRemote('http://127.0.0.1:8080/v1')).toBe(false);
+    expect(plainRemote('http://192.168.1.50:8080/v1')).toBe(false);
+    expect(() => OPENCODE.validateEntry?.({ kind: 'opencode', baseUrl: 'http://opencode.ai/v1' }, 'zh')).toThrow(/HTTPS/);
+    expect(() => OPENCODE.validateEntry?.({ kind: 'opencode', baseUrl: 'http://127.0.0.1:8080/v1' }, 'zh')).not.toThrow();
   });
 });

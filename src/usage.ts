@@ -11,7 +11,7 @@
 import { usageUrl, type Gateway } from './address.ts';
 import { WINDOW_SHARE, monthlyLimit, type UsageWindow } from './pricing.ts';
 import { identityHeaders } from './identity.ts';
-import { auxiliarySignal, parseJsonText, readLimitedText } from './http.ts';
+import { auxiliarySignal, parseJsonText, readLimitedText, sanitizeUpstreamText } from './http.ts';
 
 export interface UsageWindowState {
   status: 'ok' | 'rate-limited';
@@ -61,7 +61,18 @@ const AUTH_VARIANTS: ReadonlyArray<[string, (key: string) => Record<string, stri
   ['x-api-key', (key) => ({ 'x-api-key': key })],
 ];
 
+const MAX_ACCEPTED_GATEWAYS = 32;
 const accepted = new Map<string, string>();
+
+function rememberAuthVariant(root: string, variant: string): void {
+  accepted.delete(root);
+  accepted.set(root, variant);
+  while (accepted.size > MAX_ACCEPTED_GATEWAYS) {
+    const oldest = accepted.keys().next();
+    if (oldest.done) break;
+    accepted.delete(oldest.value);
+  }
+}
 
 export async function readUsage(
   gateway: Gateway,
@@ -84,14 +95,14 @@ export async function readUsage(
     const text = await readLimitedText(response, MAX_BYTES, 'OpenCode usage');
     if (response.ok) {
       const usage = parseUsage(parseJsonText(text, 'OpenCode usage'));
-      if (apiKey) accepted.set(gateway.root, id);
+      if (apiKey) rememberAuthVariant(gateway.root, id);
       return usage;
     }
     // The body says why, and whether a key went out at all separates "we sent nothing" from "the key
     // was refused" — inference and the usage endpoint do not always agree on a key.
-    // Some gateways echo the rejected credential. Redact before truncating so a key straddling the
-    // diagnostic limit cannot leak its prefix into the panel or a caller's log.
-    const detail = (apiKey ? text.replaceAll(apiKey, '[redacted]') : text).trim().slice(0, 200);
+    // Some gateways echo the rejected credential or other tokens. Redact before truncating so a
+    // secret straddling the diagnostic limit cannot leak its prefix into the panel or caller logs.
+    const detail = sanitizeUpstreamText(text, [apiKey], 200);
     const auth = apiKey ? `key sent via ${id}, ${apiKey.length} chars` : 'no key';
     last = new Error(`OpenCode usage: HTTP ${response.status} [${auth}]${detail ? ` — ${detail}` : ''}`);
     tried.push(`${id}: ${response.status}`);

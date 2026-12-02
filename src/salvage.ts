@@ -1,13 +1,14 @@
 /**
- * Salvage a generation whose stream broke after it had already produced output.
+ * Fallback (transient stream interruption): salvage a generation whose stream broke after it had
+ * already produced output.
  *
  * `generate()` keeps the partial snapshot on the error and refuses to retry once text has gone out
  * (`committed`), but nothing upstream reads the snapshot: the turn fails and the text the operator
  * already saw is thrown away. Returning it as an `incomplete` response keeps the answer and lets the
  * next turn continue from it.
  *
- * Only a stream that carried text is salvaged. One that produced nothing is a real failure and must
- * keep its retry, because there is nothing to show.
+ * Only a stream that carried text is salvaged, and never when the caller aborted the request. One
+ * that produced nothing is a real failure and must keep its retry, because there is nothing to show.
  */
 import { GenerationError, type Generation } from 'cortico/core/generation.ts';
 

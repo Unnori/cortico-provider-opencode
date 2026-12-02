@@ -316,7 +316,7 @@ describe('prices', () => {
       instance: () => ({ client: {} as never }), save: (_name, next) => { connection = next; },
     });
     const setting = (enabled: unknown) => panel.invoke!(MODEL_SETTINGS_PANEL, 'pricing-mirror', [{ name: 'test', model, enabled }]);
-    await expect(setting('true')).rejects.toThrow('Invalid Go estimate setting');
+    await expect(setting('true')).rejects.toThrow('无效的 Go 折算同步设置');
     await expect(setting(true)).resolves.toMatchObject({ mirrorGoSpend: true });
     expect(connection.options?.mirrorGoSpend).toBe(true);
     expect(connection.pricing).toBeUndefined();
@@ -332,12 +332,12 @@ describe('prices', () => {
       expect(fetch).toHaveBeenCalledOnce();
       expect(attempt.charges).toHaveLength(2);
       const amount = attempt.charges.find(charge => charge.quote.basis === 'equivalent')?.amount;
-      expect(amount).toBeCloseTo(.02);
-      expect((registry.resolve('test').control as UsageControl).spend()[model]).toBeCloseTo(.02);
+      expect(amount).toBeCloseTo(.04);
+      expect((registry.resolve('test').control as UsageControl).spend()[model]).toBeCloseTo(.04);
       const usage = usageCounters(attempt.meters);
       const rows = [{ ...usage, reasoningTokens: usage.reasoningTokens ?? 0, attempt, model, ts: attempt.startedAt, sessionId: 'main', role: 'main', label: 'main' }];
-      expect(aggregateUsage(rows, { bucket: 'day' }).totals.cost).toBeCloseTo(.02);
-      expect(aggregateUsage(rows, { bucket: 'day', basis: 'equivalent' }).totals.cost).toBeCloseTo(.02);
+      expect(aggregateUsage(rows, { bucket: 'day' }).totals.cost).toBeCloseTo(.04);
+      expect(aggregateUsage(rows, { bucket: 'day', basis: 'equivalent' }).totals.cost).toBeCloseTo(.04);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -391,7 +391,7 @@ describe('prices', () => {
       const [estimate, actual] = attempt.charges;
       expect(actual).toMatchObject({ amount: 0.075, knownAmount: 0.075, missing: [], quote: { currency: 'USD', source: 'OpenCode reported balance charge' } });
       expect(actual.lines).toMatchObject([{ meter: 'detail:opencode_balance_charge', quantity: 0.075, unit: 'USD', amount: 0.075 }]);
-      expect(estimate.amount).toBeCloseTo(0.03);
+      expect(estimate.amount).toBeCloseTo(0.06);
       expect(ledger.snapshot()).toEqual({});
       const usage = usageCounters(attempt.meters);
       const rows = [{ ...usage, reasoningTokens: usage.reasoningTokens ?? 0, attempt, model, ts: attempt.startedAt, sessionId: 'main', role: 'main', label: 'main' }];
@@ -446,12 +446,13 @@ describe('prices', () => {
     expect(rate('2026-11-15T02:00:00Z')).toBe(0.66);
   });
 
-  it('applies a stated discount inside its window and the list price after it', () => {
-    const rateAt = (date: string) => prices('balance', date)
-      .find((definition) => definition.models.includes('gemini-4-argon'))
+  it('uses current list price for expired promos and applies active dated discount windows', () => {
+    const rateAt = (model: string, date: string) => prices('balance', date)
+      .find((definition) => definition.models.includes(model))
       ?.rules.find((rule) => rule.meter === 'uncachedInput')?.perMillion;
-    expect(rateAt('2026-10-28T00:00:00.000Z')).toBe(2);
-    expect(rateAt('2026-12-01T00:00:00.000Z')).toBe(4);
+    expect(rateAt('gemini-4-argon', '2026-12-02T00:00:00.000Z')).toBe(4);
+    expect(rateAt('gemini-3.6-flash', '2026-12-02T00:00:00.000Z')).toBe(0.75);
+    expect(rateAt('gemini-3.6-flash', '2027-01-01T00:00:00.000Z')).toBe(1.5);
   });
 
   it('states the monthly allowance the Go page gives each model', () => {

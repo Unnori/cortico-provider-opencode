@@ -109,6 +109,42 @@ describe('native wire attachments', () => {
     expect(context).toEqual(original);
   });
 
+  it('matches declared audio formats and keeps them through Gemini inlineData', async () => {
+    const audio = [
+      { name: 'voice.mp3', mime: 'audio/mpeg', bytes: Buffer.from('fffb9064' + '00'.repeat(413), 'hex') },
+      { name: 'song.aac', mime: 'audio/aac', bytes: Buffer.from('49443304000000000000fff1508000fffc', 'hex') },
+      { name: 'song.opus', mime: 'audio/opus', bytes: Buffer.from('OggS' + '\0'.repeat(22) + '\x01\x13OpusHead', 'latin1') },
+      { name: 'song.m4a', mime: 'audio/mp4', bytes: Buffer.from('000000186674797069736f6d', 'hex') },
+      { name: 'song.flac', mime: 'audio/flac', bytes: Buffer.from('fLaC fixture') },
+      { name: 'song.ogg', mime: 'audio/ogg', bytes: Buffer.from('OggS fixture') },
+      { name: 'song.aiff', mime: 'audio/aiff', bytes: Buffer.from('FORM1234AIFF') },
+      { name: 'voice.l16', mime: 'audio/l16', bytes: Buffer.from([0xff, 0xff, 0xfe, 0xff]) },
+      { name: 'voice.alaw', mime: 'audio/alaw', bytes: Buffer.from([0xd5, 0xd6]) },
+      { name: 'voice.mulaw', mime: 'audio/mulaw', bytes: Buffer.from([0x7f, 0x80]) },
+      { name: 'song.weba', mime: 'audio/webm', bytes: Buffer.from('\x1aE\xdf\xa3\x42\x82webm', 'latin1') },
+      { name: 'voice.wav', mime: 'audio/wav', bytes: wav },
+    ];
+    const declarations = audio.map(({ mime }) => ({ 'audio/mpeg': 'audio/mpga', 'audio/mp4': 'audio/m4a' })[mime] ?? mime);
+    const byName = new Map(audio.map(({ name, bytes }) => [name, bytes]));
+    const context = [
+      functionCall('event_audio', 'external_event_frame', '{}'),
+      functionResult('event_audio', 'received audio', { blobs: audio.map(({ name, mime }) => ({
+        handle: name, mime, name, fallbackText: `[${name}]`,
+      })) }),
+    ];
+    const bodies: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify(response('gemini')));
+    }));
+    const client = new OpenCodeProvider({ baseUrl: 'https://fixture.invalid', protocol: 'gemini', keepThinking: () => false,
+      attachments: () => ({ facts: { input: declarations }, protocol: 'gemini', read: handle => byName.get(handle) ?? null }),
+    });
+    await client.respond({ model: 'fixture', input: [] }, { context });
+    const inline = bodies[0].contents.flatMap((entry: any) => entry.parts.flatMap((part: any) => part.inlineData ? [part.inlineData] : []));
+    expect(inline).toEqual(audio.map(({ mime, bytes }) => ({ mimeType: mime, data: bytes.toString('base64') })));
+  });
+
   it('keeps parallel tool responses together and emits their media after the full response group', async () => {
     const context = [
       message('user', 'inspect both'),

@@ -1,258 +1,309 @@
-# cortico-provider-opencode
+<p align="center">
+  <img src="https://readme.sqnori.com/hero/opencode.webp" width="170" alt="cortico-provider-opencode" />
+</p>
 
-Owner: `src/index.ts`
+<h1 align="center">OpenCode 模型供应商 · cortico-provider-opencode</h1>
 
-OpenCode 作为供应商:一条端点接 OpenCode Console 网关,`options.protocol` 选 Responses、Chat Completions、Messages 或 Gemini,
-`options.billing` 选 Go 订阅(默认)或按量余额。
+<p align="center">
+  把 OpenCode Console 的四套模型协议收进同一条清清爽爽的端点——默认走 Go 订阅额度，内置实时价目表、订阅额度窗口与多模态附件护栏，让你的 Coo 稳稳对话、账目分明。
+</p>
 
-| 文件 | 内容 |
-|---|---|
-| `src/index.ts` | `ProviderModule`:档位、选项、`create()`、`prices()`、`describe`、`webUi` |
-| `src/options.ts` | 协议、计费账户、附件、Go 套餐及密钥轮转选项 |
-| `src/address.ts` | 从端点地址取网关根,按协议与计费侧拼家族路径 |
-| `src/catalog.ts` | 模型清单,以及从模型库补的上下文/输出/图片字段 |
-| `src/model-metadata.ts` | 输入声明、MIME 别名与条件价格解析 |
-| `src/attachments.ts` | 原生附件校验、协议转换与文本降级 |
-| `src/meters.ts` | 网关收费 token 细分与请求时价格核算 |
-| `src/models-snapshot.json` | 2026-11-17 公开模型声明及费率快照 |
-| `src/native.ts` | Responses / Chat 两个客户端,以及本机消耗账本 |
-| `src/anthropic.ts` | Messages 客户端与它的 SSE 翻译 |
-| `src/gemini.ts` | Gemini 客户端与它的 SSE 翻译 |
-| `src/identity.ts` | User-Agent 与会话头 |
-| `src/usage.ts` | Go 的额度窗口读取与本机消耗换算 |
-| `src/pricing.ts` | 按量、Go 两张价目表,以及每个模型的月度额度 |
-| `src/webui/server.ts` | 「订阅额度」面板的声明与数据面 |
-| `src/webui/client.ts` | 面板的浏览器入口,`dist/webui.js` 由它打出来 |
-| `src/strings.ts` | 端点页与错误信息的文案 |
-| `icon.png` | 扩展图标,512×512 PNG(`cortico.icon`) |
+<p align="center">
+  简体中文 ｜ <a href="./README_en.md">English</a>
+</p>
 
-## 安装
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Cortico&amp;value=Provider%20API%20v6&amp;tone=lavender&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=Cortico&amp;value=Provider%20API%20v6&amp;tone=lavender&amp;mode=light" alt="Cortico Provider API v6" />
+  </picture>
+  <a href="https://www.npmjs.com/package/cortico-provider-opencode">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/npm/cortico-provider-opencode?mode=dark" />
+      <img src="https://readme.sqnori.com/svg/npm/cortico-provider-opencode?mode=light" alt="npm version" />
+    </picture>
+  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=light" alt="License MIT" />
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Node&amp;value=%3E%3D22&amp;tone=mint&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=Node&amp;value=%3E%3D22&amp;tone=mint&amp;mode=light" alt="Node >= 22" />
+  </picture>
+</p>
 
-Coopanion 里:高级模式 →「扩展」→ 填包名 `cortico-provider-opencode`(可带版本,如 `cortico-provider-opencode@0.3.5`),装好重启进程。改本地目录时,扩展页填包目录的绝对路径即可挂 link,改完源码同样是重启生效。
+> **Cortico 分层与标签**：`kind = "provider"` · `api = 6` · Tags：无（按官方 `TAGS.md`，模型供应商自有 API Key 不计 `requires-key`，仅连接模型端点不计 `internet`）
 
-- npm:https://www.npmjs.com/package/cortico-provider-opencode
-- 仓库:https://github.com/Unnori/cortico-provider-opencode
-- 许可证:MIT
+---
 
-## 端点
+## 核心能力
 
-网关根是 `https://opencode.ai/inference`。地址只用来认网关,**家族路径由 `options.protocol` 决定,计费段由 `options.billing` 决定**,
-所以三条地址都只是"这个网关"的写法,填哪条都一样:
+- **四协议统一接入**：单条端点按 `options.protocol` 自由切换 `chat`（默认）、`responses`、`anthropic`（Messages）与 `gemini`，覆盖文本、推理、工具调用与原生多模态附件。
+- **Go 订阅与按量余额双轨计费**：默认走 `go` 订阅额度，也可切 `balance` 按量余额；留空时根据粘贴地址自动识别，不把余额端点误刷进订阅路径。
+- **内置价目表与订阅额度面板**：随模型实时展示输入/输出/缓存写入/模态费率并支持手填覆盖；Go 端点自带 5 小时 / 每周 / 每月三个额度窗口进度条与重置倒计时，打开面板不偷跑请求。
+- **最新批次原生附件与尺寸护栏**：图片、音频、视频、PDF/文档仅随最新一批投递发送，自动按真实文件头与像素尺寸校验，不篡改存储历史。
+- **多密钥顺序轮转与传输加固**：支持分号配置多把备用密钥变量名按序轮转；公网地址强制 HTTPS、拒绝重定向泄密、错误正文截断前统一脱敏、目录缓存原子落盘并在 5xx/断网时优雅降级。
 
-| 填这个 | 含义 |
-|---|---|
-| `https://opencode.ai/inference/go/openai/v1` | Go 订阅(默认值) |
-| `https://opencode.ai/inference/openai/v1` | 按量余额 |
-| `https://opencode.ai/inference` | 同上,家族由协议补齐 |
+---
 
-别的地址(自建代理、别的网关)原样使用,不按协议改写。
+## 30 秒本地启用
 
-## 计费账户
+### 1. 安装扩展
 
-`options.billing` 只有两个值:
+- **Coopanion / Cortico WebUI**：切换至 **高级模式 → 模型供应商 → 扩展市场**，搜索或输入包名 `cortico-provider-opencode`（可带版本号，如 `cortico-provider-opencode@0.7.3`），安装后重启进程生效。
+- **本地源码开发**：在扩展安装页直接填入本包目录的绝对路径挂载本地目录，改完源码后重启进程生效。
 
-- `go`:走 Go / Go Plus 订阅的额度。地址带 `/go` 段。
-- `balance`:走 Console 余额,按次计费。地址不带 `/go`。
+### 2. 配置端点地址与计费账户
 
-**留空时按地址判断**:地址里写了 `/go` 就是 Go,写了家族路径却没有 `/go`(`/openai/v1`、`/anthropic/v1`、`/google/v1beta`、`/v1/models`)就是按量余额;只有光秃秃的 `/inference` 才用默认值 Go。显式选中某一项时以选项为准。
+网关根为 `https://opencode.ai/inference`。地址只用来识别网关，**家族路径由 `options.protocol` 决定，计费段由 `options.billing` 决定**：
 
-两套账户的模型清单不同,这决定端点页能选到什么:
+| 填写地址 | 含义（`options.billing` 留空时的自动识别结果） |
+| :--- | :--- |
+| `https://opencode.ai/inference/go/openai/v1` | Go 订阅（默认值） |
+| `https://opencode.ai/inference/openai/v1` | Console 按量余额 |
+| `https://opencode.ai/inference` | 裸网关根，默认走 Go 订阅，家族路径由协议补齐 |
+| 自定义代理 / 私有网关地址 | 原样使用，不改写路径（公网地址必须为 `https://`） |
 
-| 账户 | 模型数 | 例子 |
-|---|---|---|
-| Go | 30 | `deepseek-v4.1-flash`、`gemini-4-argon`、`kimi-k3.1-pro` |
-| 按量余额 | 12 | `claude-opus-5-5`、`gpt-6.1-sol`、`gemini-4-carbon` |
+- `options.billing` 取值：`go`（Go / Go Plus / Go Teams 订阅额度，路径带 `/go`）或 `balance`（Console 余额按次计费，不带 `/go`）。
+- 留空时：地址含 `/go` 判为 `go`；带家族路径（`/openai/v1`、`/anthropic/v1`、`/google/v1beta`、`/v1/models`）但无 `/go` 判为 `balance`；裸 `/inference` 默认 `go`。显式设置选项时始终以选项为准。
+- 两套账户的可用模型清单不同（例如 Opus 一类高级模型仅在 `balance` 账户提供），模型列表会携带当前密钥实时拉取，并按账号权限过滤。
 
-**Opus 这类高级模型只在按量余额里。** 把余额的模型名发到 Go 路径会得到 `400 Model is unavailable`,不是权限问题,是那个账户没有这条路由。
+### 3. 拉取模型列表并保存
 
-额度窗口只对 Go 有;`balance` 端点没有额度可看,面板会直接说这件事。
+新建端点时无需先手填模型名——`normalize()` 会自动清理空白 `spec`，你可以直接填好 API Key 并点击「获取模型列表」。选中模型后会自动补全 OpenCode 文档默认项（`temperature = 1`、`maxTokens = 8192`，已有手填值不会被覆盖）；保存端点后即可在控制台启用。
+
+---
+
+## 协议选型与思考档位
+
+> <img src="https://img.sqnori.com/stickers/Nori_idea.webp" width="58" align="left" alt="Nori 亮起小灯泡" />
+> <strong>为什么默认选 <code>chat</code></strong>：在 100k 上下文实测中，<code>chat</code> 首字节 2.3 秒、总耗时 3.5 秒；<code>responses</code> 首字节 5.5 秒、总耗时 6.0 秒。Go 侧多数模型原路走 Chat Completions，免去网关逐条翻译上下文的额外开销。<br clear="left" />
+
+| `options.protocol` | 请求路径 | 特点与适配细节 |
+| :--- | :--- | :--- |
+| `chat`（默认） | `POST <baseUrl>/chat/completions` | 多数 Go 模型的原生路径，首字延迟最低；工具回执媒体自动放到完整回执组之后的 user 消息。 |
+| `responses` | `POST <baseUrl>/responses` | 按 Responses 契约发包并回放同源加密思考块，不伪造思考文本；保留多模态工具输出。 |
+| `anthropic` | `POST <baseUrl>/messages` | Messages SSE 翻译为框架校验的 Chat 形状，保留签名思考块与 `redacted_thinking`，工具回执支持原生图片/PDF 内容块。 |
+| `gemini` | `POST <baseUrl>/models/<模型>:streamGenerateContent?alt=sse` | 使用 `Authorization: Bearer` 鉴权与 `parametersJsonSchema` 工具声明；末轮为 model 时自动补极短 user 轮 `(继续。)`；按 call id 缓存 `thoughtSignature`（进程重启或缺失时以官方 `skip_thought_signature_validator` 兜底）；每请求路径通过 `AsyncLocalStorage` 隔离，并发零串扰。 |
+
+- **思考档位**：端点页提供 `不思考` / `思考 · 快 (low)` / `思考 · 标准 (medium)` / `思考 · 深入 (high)` 四档，按官方型号表映射到对应协议参数（详见 [协议核对清单](./docs/protocol-compatibility.md)）。未知型号不强套私有原生思考参数。
+
+---
 
 ## 模型输入与原生附件
 
-「获取模型列表」读取网关的 `modalities.input`、上下文和 `cost` 声明。选择模型后按声明自动发送附件，无需手动开启；原图像开关仍可关闭图片，`options.attachments: off` 可关闭全部原生附件，省略或 `auto` 为自动识别。
+「获取模型列表」读取网关 `modalities.input`、上下文与 `cost` 声明（缺失字段从 `models.dev` 对应账户段补充，内置 2026-11-17 公开快照兜底）。选定模型后按声明自动发送附件；「模型输入与计价」面板并排提供**图片、音频、视频、PDF / 文件**四个拨动开关，其中图片开关直接接管并写入宿主 `multimodal` 字段（面板渲染后仅在当前 OpenCode 连接页自动隐藏上方「模型与生成」中重复的「接受图片」入口，其他模型供应商不受影响），其余分别对应 `options.inputAudio`、`options.inputVideo`、`options.inputFiles`，全部关闭可设 `options.attachments: "off"`。
 
-「模型输入与计价」面板顶部并排显示图片、音频、视频、PDF／文件四个开关；未声明支持或当前协议无法发送的类别会置灰。图片开关接管原「模型与生成」中的同名开关，仍写入框架的 `multimodal` 配置；适配器面板加载后隐藏上方重复入口，其他适配器不受影响。其余分别使用 `options.inputAudio`、`options.inputVideo`、`options.inputFiles`；省略为自动，`false` 为手动关闭。「查看模型声明的格式」可展开完整 MIME 列表。旧缓存缺少声明时会补齐随包快照中的字段。
+| 协议 | 原生附件支持范围 |
+| :--- | :--- |
+| `chat` | 图片（`image_url`）、PDF（`file`）；音视频限定为原生 `gemini` |
+| `responses` | 图片（`input_image`）、受支持的 PDF / 文本与办公文档（`input_file`）；音视频限定为原生 `gemini` |
+| `anthropic` | 图片（`image`）、PDF / `text/plain`（`document`）；工具回执内保留原生内容块；不发音视频 |
+| `gemini` | 模型声明支持的图片、原生音频（保留源字节，识别 MP3 别名、Ogg Opus 与带 ID3 的 AAC）、视频、PDF 等均走 `inlineData` |
 
-网关没有声明的字段才从对应计费账户的 models.dev 模型资料补充，未知类型不猜测支持。内置 2026-11-17 的公开模型声明快照，实时列表和缓存优先。切换模型时重新判断本次发送的附件。
+- **最新批次发送窗口（`0.7.1+`）**：原生附件仅随最新一批投递及其工具循环发送；下一批用户消息或 Core 外部事件到达后，旧附件只保留说明文字、引用与既有回答，不再重复传输原始字节，也不改写存储历史。追问原文件细节时，由你重新上传或由 World/工具重新附带原 blob 句柄即可。
+- **字节与尺寸护栏**：按真实文件头校验（不轻信扩展名/MIME），单附件上限 **20 MiB**，单请求媒体合计上限 **40 MiB**；图片长边上限为少于 15 张 **8192 px**、15 张及以上 **4096 px**（仅解析 PNG/JPEG/WebP 文件头，不解码像素）。
+- **优雅降级**：不支持、超限或不可读的附件在发送前降级为文本并记录原因；上游明确拒收媒体（`400`/`413`/`415`/`422`，排除上下文超长）且尚未产出内容时，去掉本次媒体重试一次并按模型记忆失败附件哈希。
+- **运行时能力查询**：
+  - World 扩展统一调用框架 `host.modelFacts.accepts(mime)` 实时查询，不要只看静态 `describe.input`；
+  - 外部应用可通过面板公开只读 `GET` 接口查询（沿用部署 WebUI 鉴权，单次最多 128 个 MIME）：
+    ```js
+    const args = [{ name: '你的端点名', mimes: ['image/png', 'audio/wav', 'video/mp4', 'application/pdf'] }];
+    const url = `/api/webui/providers/llm%3Aopencode/panels/model-settings/input-capabilities?args=${encodeURIComponent(JSON.stringify(args))}`;
+    const capabilities = await fetch(url).then((r) => r.json());
+    ```
 
-从 **0.7.1** 起，图片、音频、视频、PDF 等原生附件只随**最新一批投递**发送。这一批后续的模型请求和工具循环保留附件；下一批用户消息或 Core 外部事件到来后，旧附件只保留说明文字、引用和已有的分析回答，不再读取或重复发送原始字节。连续送达、尚未有模型输出的用户消息与外部事件视为同一批；刚产生且尚未给模型看的工具附件不会因新事件到来而被提前剔除。
+---
 
-这项策略不改动存储历史，也不额外调用模型生成摘要。追问原文件细节时，需要用户重新上传，或由 World／工具把原 blob 句柄作为**新的附件回执／事件**提交；只在文字中提到文件名不会自动重发。没有可识别投递边界的独立工具上下文保留调用方给出的附件。同一批仍可能多次发送媒体，用量并非只计一次。
+## 价目与订阅额度面板
 
-| 选用协议 | 原生附件形式 |
-|---|---|
-| Chat | 图片 `image_url`、PDF `file`；适配器将音视频限定为原生 Gemini |
-| Responses | 图片 `input_image`、PDF 等 `input_file`；适配器将音视频限定为原生 Gemini |
-| Messages | 图片 `image`、PDF／text/plain 文件 `document`；此路径不发送音视频 |
-| Gemini | 模型声明支持的图片、音频、视频、PDF 等以 `inlineData` 发送 |
+端点编辑页的段落按 **连接 → 模型与生成 → 订阅额度 → 模型输入与计价 → 协议** 顺序排列：
 
-Core 通过工具回执投递外部事件时，Gemini 和 Messages 也会保留其中的附件。Gemini 媒体放在完整工具响应组之后的用户内容中，并行调用仍在同一响应组内配对；Messages 图片和 PDF／文档保留在对应 `tool_result.content` 的原生内容块中，纯文本回执保持字符串形式。
+- **自动计价与手填覆盖**：优先采用网关实时 `cost` 声明，其次内置 2026-11-17 快照与官方价表，覆盖未缓存输入、输出（含推理）、缓存读取、不同时长缓存写入及音视频模态费率，完整 JSON 保留上下文阶梯与峰谷时段规则；未声明费率保持留空而不猜为免费。点「恢复自动价格」可清除当前模型与通配覆盖，其他模型专用覆盖不受影响。
+- **Go 折算与余额分离**：`balance` 计入 `marginal`（实际余额支出），`go` 计入 `equivalent`（订阅折算额）。新建 Go 端点默认开启「同步 Go 折算额到『实际支出』」（`options.mirrorGoSpend`），手填实际支出费率优先；当网关明确回报某次请求已由 Console 余额扣费（如 Go 超额转余额）时，「实际支出」直接记录网关美元金额，且不重复计入 Go 额度估算。
+- **订阅额度面板（仅 Go）**：显示每 5 小时、每周、每月三个窗口的进度条与重置倒计时：
+  - 打开面板时不主动发网；先经本地只读 `state` 检查地址、账户与已保存密钥状态；
+  - 点击「立即刷新」读取 [OpenCode Go 官方额度接口](https://opencode.ai/docs/console/go/#usage) 成功后，才开启每 5 分钟轮询；
+  - 两次查询之间按本机账本消耗推进进度条（5 小时占月额度 20%、每周 50%、每月 100%），脚注标明「含本机消耗估算」，下一次网关读数到达即覆盖校正。
 
-允许类型为模型声明与协议编码能力的交集。网关给出精确 MIME 时以精确列表为准，不把“支持图片”当作支持所有格式。附件从消息 blob 或内嵌 data URL 读取，不主动下载远端 URL；无法读取的 URL 降级为文本。接收附件的 World/聊天入口须先把文件提供给适配器，本次不修改桌面聊天文件选择器。
+---
 
-音视频仅在显式选择 `options.protocol: gemini` 时发送，适配器不会自动切换协议。其他协议下的音视频开关置灰表示这项适配器限制，不代表 Gemini 模型没有声明相应能力。图片和 PDF／文档仍按各协议与模型声明处理。
+## 多密钥轮转与安全隐私边界
 
-检查真实字节与格式；常见图片、PDF、音频和容器文件做文件头识别。单附件最多 20 MiB，单请求媒体合计最多 40 MiB。原生音频保留源字节，不转写、不转码。未知、不支持、不可读或超限的附件发送前剔除，保留消息和附件 `fallbackText`。不完整解码图片正文，上游仍可能拒绝损坏内容。
+> <img src="https://img.sqnori.com/stickers/Nori_plead.webp" width="58" align="left" alt="Nori 拜托提醒" />
+> <strong>安全提醒</strong>：公网地址禁止使用明文 <code>http://</code>（仅放行本机回环与 RFC1918 局域网地址）；模型列表、模型资料与额度查询全部拒绝 HTTP 重定向并设 20 秒超时与流式字节封顶；错误正文在截断前会先脱敏密钥、<code>Bearer</code>/<code>sk-</code>/<code>AIza</code> 令牌前缀、代理凭证与邮箱。<br clear="left" />
 
-声明与实际服务不符时，仅在上游明确拒绝媒体（400/415/422）且未产生输出的情况下去掉本次所有媒体、保留文本重试一次。失败批次的附件哈希在该端点实例中按模型记住，后续重放使用文本。同批正常附件也可能被保守降级；存储历史不变，重建端点实例后清空拒绝记录。拒绝原因进入日志，不记录附件字节。
+- **多把密钥顺序轮转**：在 `options.keys` 中以分号列出备用密钥环境变量名（例如 `CORTICO_KEY_B;CORTICO_KEY_C`），密钥值仍存放在部署 `.env` 或进程环境中，不进 `config.json`。仅在当前密钥收到 `401/403` 时前进到下一把可用密钥，并发请求遇同一把旧密钥被拒时共享新密钥而不跳号；进程内不自动回退旧密钥以免反复打穿 Prompt 缓存。
+- **本地存储与权限**：仅在端点目录 `<部署根>/providers/<端点名>/models.json` 写入模型声明缓存（目录 `0o700`、临时文件 `wx` + `0o600` 原子替换），不写入聊天记录或密钥，不接触任何 World 或 Persona 数据。
 
-World 使用框架的运行时接口按 MIME 查询当前端点，不要只看 `multimodal` 或市场的静态声明：
+---
 
-```ts
-host.modelFacts.accepts('image/png');
-host.modelFacts.accepts('audio/wav');
-host.modelFacts.accepts('video/mp4');
-host.modelFacts.accepts('application/pdf');
+## Cortico 契约、Tags 与 Philosophy 对齐
+
+1. **四层边界与自描述契约**：严格作为 `kind = "provider"`（API v6）扩展运行，随包附带与代码同步校验的 [describe.json](./describe.json)。不预设默认模型名，不触碰 Persona、Memory 或任何 World 配置与数据；在 `create()` 声明 `handlesRefusedAttachments: true` 与 `stop()`，与框架 `ProviderRegistry` 清晰划分职责。
+2. **Cortico Tags 留空说明**：`cortico.tags` 为 `[]`。对照官方 `TAGS.md` 词表：模型供应商自身 API Key 不属于 `requires-key`，仅访问所配置的模型端点与公开元数据不属于 `internet`，且本扩展调用的是 OpenCode Console/Go 文档化公开接口，不属于 `unofficial-api`。
+3. **Philosophy 三原则真实落点**：
+   - **面向未来设计**：不锁死任何模型 ID，目录外的新模型可直接手填使用；未知型号不套用猜测的原生思考参数；流式断流后的半文保留（`src/salvage.ts`）显式隔离为 `fallback`（且严禁抢救已被用户取消的请求）。
+   - **最小先验干预**：附件能力以模型实时声明与协议编码能力的交集为准；仅在真实超限、不支持或格式损坏的硬边界降级为文本并留客观说明，不静默修改历史上下文。
+   - **诚实的认知论**：上游未报告的计量项或费率一律记为未知而不填 `0`；目录查询仅在 5xx 或断网时降级到缓存/静态快照，对 `401/403` 鉴权拒收、重定向、超时与响应超限如实报错。
+
+---
+
+<details>
+<summary>📋 折叠参考：完整配置项、外部用户 AI 翻译槽位、排错表、源码清单与本地验证</summary>
+
+### 端点选项（`providers.<端点名>.options`）
+
+| 选项键 | 可选值 / 格式 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `protocol` | `chat` / `responses` / `anthropic` / `gemini` | `chat` | 与网关通信的协议族 |
+| `billing` | `go` / `balance` | 按地址识别，裸根默认 `go` | 计费账户（订阅额度 vs Console 余额） |
+| `goPlan` | `go` / `go-plus` / `go-teams` | `go` | 仅调整本机额度估算的月度限额，不改变实际扣费账户 |
+| `attachments` | `auto` / `off` | `auto` | 原生附件总开关，`off` 时全部附件仅发文本 |
+| `inputAudio` / `inputVideo` / `inputFiles` | `boolean` | 省略为自动 | 在面板中独立关闭音频、视频或 PDF/文件输入（图片共用宿主 `multimodal`） |
+| `mirrorGoSpend` | `boolean` | 新建 Go 端点默认 `true` | 将 Go 订阅折算额同步计入「实际支出」，手动实际支出费率优先 |
+| `keys` | 分号分隔的环境变量名 | 空 | 按顺序在 `401/403` 后轮转的备用密钥变量名 |
+
+### 多语言与外部用户 AI 翻译槽位
+
+操作者界面内置简体中文（`zh` 主源）、英文（`en`）与繁体中文（`zh-Hant`），其余语种经 Cortico 官方 `pick()` 回退。若需要其他语种（如 `ja`、`ko`、`fr` 等），可将翻译后的平铺 JSON（参考包内只读 `src/locales/zh.json` 与 `src/locales/en.json`）放入 npm 包外持久目录：
+
+```text
+<部署根>/providers/_locales/opencode/<lang>.json
 ```
 
-Core 将查询交给适配器的 `accepts(entry, spec, mime)`，按当前模型声明、协议和已保存开关实时返回结果。市场 `describe.input` 仅表示适配器整体提供的模态，不代表所有模型和协议都可用。World 仍须通过事件的 `blobs` 提交实际附件。
+运行时自动经过 5 道安全护栏（标准语种白名单、256 KiB 上限与坏 JSON 容错、键白名单防原型污染、空槽位 `""` 跳过、`{var}` 占位符一致性逐键校验）热加载，扩展升级永不覆盖。
 
-外部应用可经框架公开的面板契约读取同一份能力，不必读取报价：
+### 常见排错
 
-```js
-const args = [{ name: '你的端点名', mimes: ['image/png', 'audio/wav', 'video/mp4', 'application/pdf'] }];
-const url = `/api/webui/providers/llm%3Aopencode/panels/model-settings/input-capabilities?args=${encodeURIComponent(JSON.stringify(args))}`;
-const capabilities = await fetch(url).then(response => response.json());
-// capabilities.input: 模型原始声明；inputs: 各类的 declared / available / enabled
-// capabilities.accepts: 所查询的每种 MIME 当前是否可接收
-```
+| 现象 | 原因与处理 |
+| :--- | :--- |
+| `OpenCode usage: HTTP 401` | 报错中的 `[key sent via bearer, N chars]` / `[no key]` 会标明密钥是否发出；推理可用不代表额度可读，请核对工作区是否开通 Go 订阅或改用同一密钥。模块会自动补试 `x-api-key` 并记住有效头。 |
+| `400 Model is unavailable` | 所选模型不在当前计费账户清单中（如把仅限 `balance` 的模型发到了 `go` 端点）。切换 `options.billing` 或换用该账户可用模型。 |
+| 音视频开关置灰 | 音视频仅在显式选择 `options.protocol: gemini` 且模型声明支持时开放，扩展不会擅自切换协议。 |
+| 找不到额度面板 | Provider 面板作为端点编辑页段落展示，需在 Coopanion / Cortico 中切换到**高级模式**查看。 |
 
-该方法也接受 POST，体为 `{ args }`；沿用部署的 WebUI 登录鉴权，不修改配置、不发起推理请求。省略 `mimes` 仅返回模型和类别信息；单次最多查询 128 种 MIME。输入能力变化后应重新查询。查询仅判断类型，具体文件仍需通过字节、大小等检查以及上游校验。上传控件是否提供某类文件仍由应用或 World 自身决定。
+### 已知限制
 
-尺寸检查只解析文件头(JPEG SOF / PNG IHDR / WebP VP8X、VP8、VP8L),不解码像素:
+- 免费档模型仅允许 OpenCode 官方客户端调用，第三方客户端即使携带密钥也可能收到 `403`；付费与 Go 模型不受影响。
+- Go 额度接口暂时失败时，面板保留上次成功数据并附失败说明。
+- 仅当上游返回且能匹配报价项的用量细分才计算金额，缺失或缓存时长不匹配时保持未知。
+- 扩展本身不修改桌面端聊天文件选择器；外部入口需先把文件作为 blob 或 data URL 提交给框架。
 
-| 一次请求里的图片数 | 长边上限 |
-|---|---|
-| 少于 15 张 | 8192 px |
-| 15 张及以上 | 4096 px |
+### 源码结构一览
 
-限制按完整请求里通过格式检查的图片出现次数计算，重复引用同一附件也计数。
+| 路径 | 职责 |
+| :--- | :--- |
+| `src/index.ts` | `ProviderModule` 定义、配置组、规范化、校验、计价、`accepts`、`contextOverflow` 与实例工厂 |
+| `src/options.ts` / `src/address.ts` | 端点选项解析、网关根识别与计费路径推导 |
+| `src/native.ts` / `src/anthropic.ts` / `src/gemini.ts` | Responses、Chat、Messages、Gemini 四协议客户端、流式翻译与本机消耗账本 |
+| `src/protocol-contract.ts` / `src/signatures.ts` / `src/salvage.ts` | 型号思考参数表、Gemini `thoughtSignature` 有界缓存与断流半文 `fallback` 抢救 |
+| `src/attachments.ts` / `src/attachment-window.ts` / `src/images.ts` | 最新批次附件窗口、真实文件头校验、图片像素限制与文本降级 |
+| `src/catalog.ts` / `src/model-metadata.ts` / `src/pricing.ts` / `src/meters.ts` | 三层模型目录缓存（去重/退避/降级）、条件费率求值、官方价目与网关细分计量 |
+| `src/http.ts` / `src/identity.ts` / `src/rotation.ts` / `src/usage.ts` | 公网明文 HTTP 拦截、流式字节封顶、截断前脱敏、`x-opencode-session`、多密钥轮转与 Go 额度读取 |
+| `src/locales/` & `src/strings.ts` | 单一真源平铺多语言 JSON 与五道护栏外部翻译加载器 |
+| `src/webui/` & `dist/webui.{js,css}` | 宿主页签轻融合面板（订阅额度 + 模型输入与计价）与预构建浏览器产物 |
+| `scripts/` & `docs/protocol-compatibility.md` | 确定性 WebUI 构建脚本、真实 `.tgz` 发布校验脚本与四协议核对清单 |
 
-`src/images.ts` 的 `LONG_SIDE_LIMIT` 与 `CROWDED_LONG_SIDE_LIMIT` 是唯一要改的数字。
-
-模型列表、模型资料与额度查询均拒绝 HTTP 重定向,并限制下载时间和响应体字节数。额度错误正文中的当前密钥会先脱敏再显示;需要代理时,端点应直接填写代理的最终地址。
-
-## 多把密钥
-
-一个端点可以按顺序用多把密钥,适合「两个 Go 订阅」这类情况。`options.keys` 写备用密钥的变量名,分号分隔:
-
-```
-CORTICO_KEY_KAI;CORTICO_KEY_KAI_2
-```
-
-规则:
-
-- **按顺序轮转**：收到 `401/403` 后才尝试下一把可用密钥，进程内不会自动切回之前的密钥。
-- **只有一把时不轮转**:只有 `entry.secret` 一条时,行为与单密钥端点完全一致。
-- **额度读数报当前那把**:面板读的是正在使用的密钥的窗口。换了密钥之后要点「立即刷新」才显示新账号的额度。
-- 换密钥会丢一次 prompt 缓存,因为网关的缓存属于填了它的那个账号。
-
-收到 `401/403` 时，按实际发送的密钥判断是否前进。并发请求收到同一把旧密钥的拒绝时，共用已经选出的备用密钥。存在不同的可用密钥时，框架执行一次鉴权重试。`429/5xx` 沿用框架的重试规则。
-
-## 协议
-
-`options.protocol`:
-
-- `chat`(默认):`POST <baseUrl>/chat/completions`。Go 侧多数模型(GLM / Kimi / MiniMax / DeepSeek / Qwen-Max)是 Chat 原生,这条路不需要网关翻译。
-- `responses`:`POST <baseUrl>/responses`。按官方 Responses 契约请求并回放加密思考块；仅重放来源和模型匹配的块，不合成思考文本。
-- `anthropic`:`POST <baseUrl>/messages`,即 Messages API。回程的 SSE 翻成框架已校验的 Chat 形状,工具调用、终态与计量因此与另外两个方言同路。
-- `gemini`:`POST <baseUrl>/models/<模型>:generateContent`,流式走 `:streamGenerateContent?alt=sse`。模型名与调用方法都在路径里，鉴权使用 OpenCode 官方的 `Authorization: Bearer`。
-
-Console 官方声明支持文本跨协议翻译；附件仍取模型声明与协议格式的交集，文本翻译能力不等同于全部媒体都可跨协议发送。
-
-Gemini 要求 `contents` 以 **user 轮**结尾,而框架的历史在「一轮以助手消息收尾」或「被事件推送打断」时会停在 model 轮上,于是报 `Requests ending with a model turn are not supported`。翻译器发现末轮是 model 就补一条极短的 user 轮(`(继续。)`),已经以 user 结尾的历史不动。`src/signatures.ts` 则负责签名:Gemini 3 起要求每个 `functionCall` 回传时带上模型给它的 `thoughtSignature`,而框架的历史只存 `{ id, type, function }`,放不下这个字段。所以 `src/signatures.ts` 按 call id 记住签名、回放时按 id 取回;进程重启或遇到更早的历史时,用文档里的 `skip_thought_signature_validator` 兜底放行——不带签名必然是 400,带哨兵则照常作答。
-
-**为什么默认 chat**:同一段 100k 上下文实测,chat 首字节 2.3 秒、总耗时 3.5 秒;responses 首字节 5.5 秒、总耗时 6.0 秒。responses 让网关把整份上下文逐条翻成 Chat,上下文越长代价越大——工具定义与并发都不影响这个数(实测过),只有协议与上下文规模影响。
-
-## 模型列表
-
-端点页的「获取模型列表」每次都向网关实时请求,列表**按密钥过滤**:同一个地址,不带密钥拿到整个目录,带上你自己的密钥只拿到账号可用的那些。实测同一端点两个数字是 86 与 13。
-
-所以列表里没有某个模型,通常意味着那个账户不能调它,而不是插件缓存了旧列表。`models.json` 只存上下文长度与价格这类补充事实,不存列表本身。
-
-## 思考档位与默认值
-
-端点页的「推理强度」有四档:不思考 / 快 / 标准 / 深入。后三档发的 effort 是 `low` / `medium` / `high`,即网关与 models.dev 列出的那组取值。
-
-按官方型号表转换档位，详见[协议核对清单](docs/protocol-compatibility.md)。Gemini 4 Argon 的最低档为 LOW；支持 MINIMAL 的 Gemini 使用该档，2.5 使用预算接口。Claude 区分 adaptive、between_tools、手动预算与允许关闭的型号；强制思考型号的“关闭”映射为低 effort。未知型号不套用其他型号的原生思考参数。
-
-Gemini 工具参数使用官方 `parametersJsonSchema`，保留数值 enum、布尔、const 与引用。Chat 工具回执只放文字，媒体放到完整回执组之后的 user 消息；Responses 保留官方允许的多模态工具输出。
-
-本轮核对与修复的 16 项差异、逐项来源及验证范围见[完整记录](docs/protocol-compatibility.md)。
-
-选中模型后,`normalize()` 会补上 OpenCode 文档里的默认:`temperature = 1`、`maxTokens = 8192`。只填空着的字段,运营者填过的值不会被覆盖。输出上限在端点页可以改——8192 是默认,不是上限。
-
-每个请求都带 `x-opencode-session`:Go 端点会拒收没有这个头的请求。有会话 id 时用它,探测这类没有会话 id 的请求用端点自己的稳定 id。
-
-## 模型清单
-
-`GET <root>/v1/models`（按量）或 `GET <root>/go/v1/models`（Go）返回模型及其声明。请求携带当前密钥，列表以账号可用范围为准。
-
-模型清单**不需要先填模型名**:端点里模型还空着时,`normalize()` 会把空的 `spec` 丢掉,于是「获取模型列表」照常可用——列表本来就是模型的来源。「测试连接」仍要先选模型,因为探测请求本身要带模型名。
-
-网关直接返回名称、上下文、最大输出、精确输入 MIME 与计价声明；缺少字段时从 [models.dev](https://models.dev/api.json) 的对应 `opencode` / `opencode-go` 段补充，网关声明优先。每次获取模型列表都会刷新声明，缓存按地址和计费账户隔离。资料读取失败时仍可返回模型 ID，未知能力采用文本降级。
-
-上下文的查询在需要时才读缓存:实例往往在拉列表之前就建好了,所以「当前模型」这一行与 `contextWindow()` 都能拿到列表刚写进去的信息。
-
-清单外的 id 照样可以手填。
-
-## 价目
-
-选择模型后，「模型输入与计价」面板自动展示适用价格，约一秒内随模型或计费账户变化。数字框可直接修改，修改进入端点草稿，保存端点后生效。自动显示不会把当前价格写死为自定义覆盖；已有手填覆盖继续生效，点「恢复自动价格」可清除当前模型及通配覆盖，其他模型的专用覆盖保留。
-
-优先使用网关 `cost` 声明，其次使用 2026-11-17 公开模型接口生成的随包快照，最后使用旧官方价表作为缺失模型的离线补充。模型列表重新获取时更新缓存。资料来源：[Console 模型/价表](https://opencode.ai/docs/console/models/)、[Go 价表](https://opencode.ai/docs/console/go/)和两个公开 `/inference[/go]/v1/models` 接口。
-
-按实际声明显示费率，不再限于三项：未缓存输入、输出（含推理）、缓存读取、缓存写入及其时长（例如 30m / 12h）、音频输入等。完整 JSON 保留长上下文阶梯；日期折扣和峰谷倍率在请求开始时求值，历史固定使用请求当时的报价快照。未声明费率留空，不填成免费。
-
-按量使用 `marginal`，Go 使用 `equivalent`，分别表示余额费用与订阅额度等价费用。`options.goPlan` 可选 `go` / `go-plus` / `go-teams`，只调整本机额度估算的月度额度，不改变实际扣费账户。
-
-在宿主设置页新建 OpenCode Go 端点时，「模型输入与计价」中的「同步 Go 折算额到『实际支出』」（`options.mirrorGoSpend`）默认开启，随端点保存。已有端点可在同一面板修改。开启后每次新请求沿用当时的 Go 折算规则，手动设置的实际支出规则优先。同步金额仍是订阅估算，两个口径分别查看，历史费用快照保留原样。订阅额度面板只累计折算额。
-
-网关明确报告由 Console 余额扣费时，「实际支出」优先使用响应中的美元金额，包括 Go 超额后转余额扣费的请求。这笔扣费不纳入本地 Go 额度估算。
-
-计量读取上游 `opencode.tokens`，保留缓存写入和模态细分。上游没有报告某个收费项目的数量时，该项目金额保持未知；不会把 5m 缓存写入冒充为 30m 或猜测音频用量。纯文本请求的音频输入计为零。推理通常已包含在输出价格中，不重复收取一笔。
-
-## 订阅额度面板
-
-端点编辑页的段落顺序是**连接 → 模型与生成 → 订阅额度 → 计价 → 协议**:密钥填在最上面,往下紧接着就是模型列表与模型选择,额度跟在做它统计的那个模型后面。
-
-额度段显示三个窗口——每 5 小时、每周、每月——的进度条与重置倒计时:
-
-- **打开面板时不发请求**。先用本地的 `state` 判断能不能读:地址不是网关、端点按量计费、密钥还没填,都把原因写在面板上,不产生一次注定被拒的请求。
-- 「立即刷新」才真的去读;读成功之后**才开始轮询**,每 5 分钟一次。
-- 两次读之间,进度条按**本机消耗**推进:每次生成结束把这一次的金额记进端点账本,金额除以该模型的月度额度、再乘以窗口份额(5 小时 20%、每周 50%、每月 100%)就是推进的百分点。脚注此时标出「含本机消耗估算」,并在下一次读到网关值时被覆盖。
-- 顶部一行「当前模型」写明所选模型的上下文上限与每百万 token 的输入/输出价,完整费率在「模型输入与计价」面板显示。
-
-额度面板使用 [OpenCode Go 官方额度接口](https://opencode.ai/docs/console/go/#usage)。该接口用当前 Go 密钥查询，只用于读取额度和重置时间。
-
-## 排错
-
-| 看到什么 | 原因与处置 |
-|---|---|
-| `模型名不能为空` | 0.3.1 之前:模型字段空着时 `validateEntry` 拒掉整个请求,于是连模型列表都拉不到。0.3.1 起空 spec 会被 `normalize()` 丢掉,列表可用;「测试连接」仍会要求先选模型。 |
-| `Request is missing x-opencode-session` | 0.3.1 之前:探测请求不带会话 id,Go 端点直接拒。现在每个请求都带,没有会话 id 的用端点自己的稳定 id。 |
-| `OpenCode usage: HTTP 401` | 密钥没读到,或这个密钥不属于有 Go 订阅的工作区。错误信息里 `[key sent via bearer, N chars]` / `[no key]` 说明密钥到底发了没有、走的哪个头,后面跟响应正文。`[no key]` 表示端点的密钥变量没配好;`[key sent, …]` 表示密钥发出去了但被拒——推理能用不代表额度能读,核对工作区是否有 Go 订阅,或改用 OpenCode 里同一个密钥。被拒时模块会再用 `x-api-key` 试一次,哪种头有效会被记住。 |
-
-## 已知限制
-
-- 免费档模型只允许 OpenCode 自己的客户端调用,第三方客户端即使带密钥也收 403。付费模型与 Go 不受影响。
-- Go 额度查询暂时失败时，面板保留上次成功读到的数据，并显示失败原因。
-- 面板只在 Coopanion 的**高级模式**里可见:provider 的面板是端点编辑页的段落,框架不给 provider 单独的导航页。
-- 只有上游明确返回且能匹配报价项目的用量细分才计算金额，缺失或缓存时长不匹配时保持未知。
-- Gemini 方言的工具结果只能靠 call id 找回函数名:Gemini 的 `functionResponse` 只认名字,而框架保留的是 id。
-
-## 校验
+### 本地验证命令
 
 ```bash
-pnpm typecheck && pnpm typecheck:web && pnpm test && pnpm build:webui
+# 1. 类型检查（Node + Web）+ 全量单测 + WebUI 构建
+pnpm run verify
+
+# 2. 真实 .tgz 发布包验收
+npm pack --ignore-scripts
+node scripts/check-release-package.mjs cortico-provider-opencode-*.tgz
+
+# 3. Cortico 框架自描述与装载检查（在 Cortico 仓库根目录执行）
+pnpm describe:extension <本扩展目录>
+pnpm check:extension <本扩展目录>
 ```
 
-`dist/webui.js` 和 `dist/webui.css` 是面板产物,装到用户机器上直接加载、不经过构建,所以它们要进仓库,`files` 里也要有 `dist`。
+</details>
 
-```bash
-cd <Cortico 仓库根>
-pnpm describe:extension <包目录>   # 改了 describe 之后
-pnpm check:extension <包目录>
-```
+<!-- 1. 明暗自适应四角星渐隐分割线 -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/divider?mode=dark" />
+    <img src="https://readme.sqnori.com/svg/divider?mode=light" alt="divider" width="100%" />
+  </picture>
+</p>
 
-真实网关只能手测:起一个干净部署,端点填上面任一条地址,粘贴 Console 的密钥,拉一次模型清单,对话一轮,再看额度面板的数字。
+<!-- 2. 云纪的 Cortico 扩展家族（Unnori Suite） -->
+<details>
+<summary>✨ 云纪的 Cortico 扩展家族（Unnori Suite）</summary>
+
+<!-- UNNORI-SUITE:START -->
+| 分类 | 扩展 | 扩展市场包名 | 简介 | 链接 |
+| :--- | :--- | :--- | :--- | :---: |
+| 陪伴 | 漂流瓶 (Bottle) | `cortico-world-bottle` | 和桌宠一起写信、捞信、回信与留小纸条的海边信箱 | [GitHub](https://github.com/Unnori/cortico-world-bottle-client) / [npm](https://www.npmjs.com/package/cortico-world-bottle) |
+| 游戏 | 跳舞的线 (Dancing Line) | `cortico-world-dancingline` | 可逆 Steam 注入与双语立绘气泡陪玩伴侣 | [GitHub](https://github.com/Unnori/cortico-world-dancingline) / [npm](https://www.npmjs.com/package/cortico-world-dancingline) |
+| 游戏 | Steam 伴侣 | `cortico-world-steam` | Steam 状态感知、战绩汇报与游戏陪伴工具集 | [GitHub](https://github.com/Unnori/cortico-world-steam) / [npm](https://www.npmjs.com/package/cortico-world-steam) |
+| 游戏 | PEAK 爬山伴侣 | `cortico-world-peak` | 深入 PEAK 游戏内协助攀爬与救援的桌宠 Mod（开发中） | 开发中 |
+| 通讯 | 微信 ClawBot | `cortico-world-wechat-claw` | 微信桌面端消息观察与对话桥接 | [GitHub](https://github.com/Unnori/cortico-world-wechat-claw) / [npm](https://www.npmjs.com/package/cortico-world-wechat-claw) |
+| 通讯 | 企业微信 WeCom | `cortico-world-wecom` | 企业微信应用双向消息与客服通道 | [GitHub](https://github.com/Unnori/cortico-world-wecom) / [npm](https://www.npmjs.com/package/cortico-world-wecom) |
+| 工具 | Office 办公 | `cortico-world-office` | 文档与应用协作陪伴边界扩展 | [GitHub](https://github.com/Unnori/cortico-world-office) / [npm](https://www.npmjs.com/package/cortico-world-office) |
+| 工具 | OpenCode Quota | `cortico-world-opencode-quota` | 用量与配额状态诊断面板 | [GitHub](https://github.com/Unnori/cortico-world-opencode-quota) / [npm](https://www.npmjs.com/package/cortico-world-opencode-quota) |
+| 模型 | Gemini Gateway | `cortico-provider-gemini-gateway` | 多姿势接入 Gemini 能力的轻量网关端点 | [GitHub](https://github.com/Unnori/cortico-provider-gemini-gateway) / [npm](https://www.npmjs.com/package/cortico-provider-gemini-gateway) |
+| 模型 | **OpenCode Provider** | `cortico-provider-opencode` | 面向 OpenCode 协议兼容的模型接入端 | **[已在此处]** |
+<!-- UNNORI-SUITE:END -->
+
+</details>
+
+<!-- 3. 专属动态小纸条卡片 -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/note/@opencode?mode=dark" />
+    <img src="https://readme.sqnori.com/note/@opencode?mode=light" alt="Cat Note" />
+  </picture>
+</p>
+
+<!-- 4. 自制 OC 举牌计数器 -->
+<p align="center">
+  <img src="https://counter.sqnori.com/@Unnori.cortico-provider-opencode?length=5&amp;height=112&amp;gap=2&amp;hd=1" alt="Visits" />
+</p>
+
+<!-- 5. 折叠微信赞赏区 -->
+<details>
+<summary>☕ 请猫猫喝杯奶茶（微信赞赏与留言）</summary>
+
+<p align="center">
+  <em>“有钱的捧个钱场，没钱的捧个人场～啥都不捧也可以～祝身体倍儿棒！”</em><br/>
+  微信扫码赞赏时<strong>可以选择匿名</strong>，也欢迎顺手<strong>留下一句话</strong>（打个招呼或点播想看的扩展都行～）
+</p>
+
+<p align="center">
+  <img src="https://img.sqnori.com/2026/11/d2f19471e015c047bdeaf020ac6a3ea8.jpg" width="210" alt="米诺Minus 的微信赞赏码" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="https://img.sqnori.com/stickers/Nori_love.webp" width="196" alt="云纪递爱心表情包（画师：米画师 @十一飒）" />
+</p>
+
+<p align="center">
+  <sub>
+    右侧表情包画师：米画师 <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a> ｜ 约稿人：@云纪<br/>
+    允许日常聊天用作表情包，<strong>严禁 AI 生图/训练投喂、冒作个人 OC 或任何商业用途</strong>，完整条款见 <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a> 与 <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>。
+  </sub>
+</p>
+
+</details>
+
+<!-- 6. 轻量撒花感谢语 + 三 OC 联名署名章 + 分层版权一行说明 -->
+<p align="center">
+  <img src="https://img.sqnori.com/stickers/Nori_sparkle.webp" width="56" align="middle" alt="Nori 抱爱心撒花" />
+  &nbsp;如果这个小扩展正好帮到你，欢迎点颗 Star 或在赞赏栏留句话，三只小家伙都会超开心～
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/crest?mode=dark" />
+    <img src="https://readme.sqnori.com/svg/crest?mode=light" alt="Made with love by 云纪 & 云洄 & Gemini" />
+  </picture>
+</p>
+
+<p align="center">
+  <sub>
+    云纪表情包（<code>Nori_*.webp</code>）画师：米画师 <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a>（约稿人 @云纪，见 <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a>）；其余装饰配图均为 AI 辅助生成（含二创改造形象），详见 <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>。
+  </sub>
+</p>

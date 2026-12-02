@@ -54,9 +54,26 @@ function sniff(bytes: Buffer, claimed: string): string | null {
     if (head.slice(8, 12) === 'AVI ') return 'video/x-msvideo';
   }
   if (head.startsWith('fLaC')) return 'audio/flac';
-  if (head.startsWith('OggS')) return claimed.startsWith('video/') ? 'video/ogg' : 'audio/ogg';
-  if (bytes[0] === 255 && (bytes[1] & 0xf6) === 0xf0) return 'audio/aac';
-  if (head.startsWith('ID3') || (bytes[0] === 255 && (bytes[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
+  if (head.startsWith('OggS')) {
+    const firstPacket = 27 + (bytes[26] ?? 0);
+    if (claimed === 'audio/opus' && (bytes[26] ?? 0) > 0 && (bytes[27] ?? 0) >= 8
+      && bytes.toString('latin1', firstPacket, firstPacket + 8) === 'OpusHead') return claimed;
+    return claimed.startsWith('video/') ? 'video/ogg' : 'audio/ogg';
+  }
+  const id3 = head.startsWith('ID3');
+  const tagSize = bytes.subarray(6, 10);
+  const audioStart = id3 && tagSize.length === 4 && tagSize.every(byte => byte < 128)
+    ? 10 + tagSize.reduce((size, byte) => size * 128 + byte, 0) + (bytes[3] === 4 && (bytes[5] & 0x10) ? 10 : 0)
+    : 0;
+  const frame = bytes.subarray(audioStart, audioStart + 7);
+  if (frame.length >= 4 && frame[0] === 0xff) {
+    const flags = frame[1];
+    const rate = frame[2];
+    if (frame.length === 7 && (flags & 0xf6) === 0xf0 && ((rate >> 2) & 15) < 13) return 'audio/aac';
+    if ((flags & 0xe0) === 0xe0 && (flags & 0x18) !== 0x08 && (flags & 6) !== 0
+      && (rate & 0xf0) !== 0xf0 && (rate & 0x0c) !== 0x0c) return 'audio/mpeg';
+  }
+  if (id3) return claimed === 'audio/aac' ? claimed : 'audio/mpeg';
   if (head.startsWith('FORM') && ['AIFF', 'AIFC'].includes(head.slice(8, 12))) return 'audio/aiff';
   if (head.slice(4, 8) === 'ftyp') {
     if (/hei[cf]|mif1/.test(head.slice(8))) return claimed === 'image/heif' ? claimed : 'image/heic';

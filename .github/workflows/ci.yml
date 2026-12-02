@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@v6
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck & Test & Build
+        run: pnpm run verify
+
+      - name: Check WebUI bundle reproducibility
+        run: git diff --exit-code -- dist/webui.js dist/webui.css
+
+      - name: Pack and verify archive contents
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-package"
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/npm-package" > "$RUNNER_TEMP/pack.json"
+          TGZ=$(node --input-type=module -e "import { readFileSync } from 'node:fs'; const pkg = JSON.parse(readFileSync('package.json','utf8')); const r = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/pack.json','utf8')); const p = Array.isArray(r) ? r[0] : r[pkg.name]; console.log(p.filename);")
+          node scripts/check-release-package.mjs "$RUNNER_TEMP/npm-package/$TGZ"
+
+      - name: Upload verified archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package/*.tgz
+          if-no-files-found: error
+          overwrite: true

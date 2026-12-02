@@ -71,7 +71,7 @@ describe('gateway model declarations and prices', () => {
     const original = structuredClone(entry);
     const first = modelSettings(entry, { cost });
     expect(first.automatic).toBe(true);
-    expect(first.definitions[0].rules).toContainEqual({ meter: 'uncachedInput', perMillion: 2 });
+    expect(first.definitions[0].rules).toContainEqual({ meter: 'uncachedInput', perMillion: 4 });
     expect(entry).toEqual(original);
     const custom = { ...first.definitions[0], source: 'webui', rules: [{ meter: 'output' as const, perMillion: 7 }] };
     const overridden = { ...entry, pricing: [custom] };
@@ -88,7 +88,7 @@ describe('gateway model declarations and prices', () => {
     const invoke = (method: string, args: any) => panel.invoke!(MODEL_SETTINGS_PANEL, method, [args]);
     const state: any = await invoke('pricing-state', { name: 'test' });
     expect(state.definitions[0].rules.length).toBeGreaterThan(3);
-    await expect(invoke('pricing-save', { name: 'test', model: 'other', definitions: [] })).rejects.toThrow('Model changed');
+    await expect(invoke('pricing-save', { name: 'test', model: 'other', definitions: [] })).rejects.toThrow('模型已变更');
     const definition = { ...state.definitions[0], source: 'webui' };
     await invoke('pricing-save', { name: 'test', model: 'fixture', definitions: [definition] });
     expect(entry.pricing).toEqual([definition]);
@@ -108,9 +108,9 @@ describe('gateway model declarations and prices', () => {
     expect(entry.multimodal).toBe(false);
     await invoke({ kind: 'file', enabled: false });
     expect(entry.options.inputFiles).toBe(false);
-    await expect(invoke({ kind: 'video', enabled: true })).rejects.toThrow('not supported');
-    await expect(invoke({ kind: 'audio', enabled: 'false' })).rejects.toThrow('Invalid input setting');
-    await expect(invoke({ kind: 'audio', enabled: true, model: 'another' })).rejects.toThrow('Model changed');
+    await expect(invoke({ kind: 'video', enabled: true })).rejects.toThrow('不支持该输入类型');
+    await expect(invoke({ kind: 'audio', enabled: 'false' })).rejects.toThrow('无效的输入类型开关设置');
+    await expect(invoke({ kind: 'audio', enabled: true, model: 'another' })).rejects.toThrow('模型已变更');
   });
 
   it('exposes read-only MIME discovery matching World queries and the saved image/category switches', async () => {
@@ -138,8 +138,8 @@ describe('gateway model declarations and prices', () => {
     expect(result.accepts['application/pdf']).toBe(true);
     entry.options.attachments = 'off';
     expect(Object.values((await query()).accepts).every(value => value === false)).toBe(true);
-    await expect(panel.invoke!(MODEL_SETTINGS_PANEL, 'input-capabilities', [{ name: 'test', mimes: ['audio'] }])).rejects.toThrow('Invalid MIME');
-    await expect(panel.invoke!(MODEL_SETTINGS_PANEL, 'input-capabilities', [{ name: 'test', mimes: Array(129).fill('image/png') }])).rejects.toThrow('Invalid MIME');
+    await expect(panel.invoke!(MODEL_SETTINGS_PANEL, 'input-capabilities', [{ name: 'test', mimes: ['audio'] }])).rejects.toThrow('无效的 MIME 查询参数');
+    await expect(panel.invoke!(MODEL_SETTINGS_PANEL, 'input-capabilities', [{ name: 'test', mimes: Array(129).fill('image/png') }])).rejects.toThrow('无效的 MIME 查询参数');
   });
 });
 

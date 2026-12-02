@@ -9,6 +9,7 @@
  * Like the other dialects the reply is translated into the Chat chunks the framework validates, so
  * items, tool calls, finish reasons and meters take the same path.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Logger } from 'cortico/core/types.ts';
 import { nullLogger } from 'cortico/core/util.ts';
 import { standardUsage, type GenerateOptions, type Generation, type GenerationError, type TokenMeters } from 'cortico/core/generation.ts';
@@ -324,6 +325,7 @@ export interface GeminiOptions extends RequestCredentials {
 export class OpenCodeGemini extends OpenAIHttpClient {
   private readonly media?: CompatMediaOptions;
   private readonly identity: RequestIdentity;
+  private readonly requestPath = new AsyncLocalStorage<string>();
   /** Survives across rounds: the registry reuses one instance per endpoint (registry.ts keeps a cache). */
   private readonly signatures = new SignatureStore();
 
@@ -331,13 +333,20 @@ export class OpenCodeGemini extends OpenAIHttpClient {
     super(opts.baseUrl, opts.log ?? nullLogger());
     this.identity = new RequestIdentity(opts);
     this.media = opts.media;
+    // Resolve the per-request Gemini model/method path through AsyncLocalStorage so concurrent
+    // calls or diagnostic probes never mutate a shared `this.chatPath` field on the client instance.
+    Object.defineProperty(this, 'chatPath', {
+      get: () => this.requestPath.getStore() ?? '/models/:generateContent',
+      set: () => {},
+      configurable: true,
+    });
   }
 
-  /** The model and the method live in the path, so it is set per request before `respond` reads it. */
+  /** The model and the method live in the path, scoped to each request via AsyncLocalStorage. */
   override respond(request: Request, options: GenerateOptions = {}): Promise<Generation> {
     const method = options.onEvent ? 'streamGenerateContent?alt=sse' : 'generateContent';
-    this.chatPath = `/models/${encodeURIComponent(request.model ?? '')}:${method}`;
-    return this.identity.run(options.sessionId, () => super.respond(request, options));
+    const path = `/models/${encodeURIComponent(request.model ?? '')}:${method}`;
+    return this.requestPath.run(path, () => this.identity.run(options.sessionId, () => super.respond(request, options)));
   }
 
   protected override buildResponseBody(request: Request, options: GenerateOptions): Record<string, unknown> {

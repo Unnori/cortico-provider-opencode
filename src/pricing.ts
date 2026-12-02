@@ -64,7 +64,7 @@ const CONSOLE_ROWS: readonly Row[] = [
   { id: 'gemini-3.6-flash', rates: [1.5, 7.5, 0.15, null] },
   { id: 'gemini-3.7-flash', rates: [1.5, 7.5, 0.15, null] },
   { id: 'gemini-3.8-flash', rates: [1.5, 7.5, 0.15, null] },
-  { id: 'gemini-4-argon', rates: [4, 20, 0.2, null], reduced: [2, 10, 0.1, null] },
+  { id: 'gemini-4-argon', rates: [4, 20, 0.2, null] },
   { id: 'glm-5', rates: [1, 3.2, 0.2, null] },
   { id: 'glm-5.1', rates: [1.4, 4.4, 0.26, null] },
   { id: 'glm-5.2', rates: [1.4, 4.4, 0.26, null] },
@@ -127,7 +127,7 @@ const GO_ROWS: readonly Row[] = [
   { id: 'claude-haiku-5-5', rates: [0.1, 0.5, 0.01, 0.125], band: [100001, 0.5, 2.5, 0.05, 0.625], limit: 15 },
   { id: 'deepseek-v4-pro', rates: [0.66, 1.98, 0.022, null], peak: [1.32, 3.96, 0.044, null], limit: 15 },
   { id: 'deepseek-v4.1-flash', rates: [0.15, 0.6, 0.003, null], peak: [0.3, 1.2, 0.006, null], limit: 80 },
-  { id: 'gemini-4-argon', rates: [4, 20, 0.2, null], reduced: [2, 10, 0.1, null], limit: 30 },
+  { id: 'gemini-4-argon', rates: [4, 20, 0.2, null], limit: 30 },
   { id: 'glm-5.2', rates: [1.4, 4.4, 0.26, null], limit: 60 },
   { id: 'glm-5.3', rates: [1.4, 4.4, 0.26, null], limit: 15 },
   { id: 'glm-5.3-flash', rates: [0.15, 0.5, 0.03, null], limit: 60 },
@@ -157,7 +157,6 @@ const GO_ROWS: readonly Row[] = [
 
 /** A reduced price the page states a window for; `until` null means the page states no end. */
 const DISCOUNTS: readonly { model: string; until: string | null }[] = [
-  { model: 'gemini-4-argon', until: '2026-11-30T23:59:59.999Z' },
   { model: 'mistral-large-4', until: null },
 ];
 
@@ -204,7 +203,8 @@ const MONTHLY_LIMITS: Readonly<Record<string, number>> = Object.fromEntries(
 
 /** The allowance the Go page states for one model, or null when it states none. */
 export function monthlyLimit(model: string, plan = 'go'): number | null {
-  const current = (snapshot.go as Record<string, any>)[model]?.go?.monthly_usage?.[plan];
+  const goSnapshot = snapshot.go as Record<string, any>;
+  const current = Object.hasOwn(goSnapshot, model) ? goSnapshot[model]?.go?.monthly_usage?.[plan] : undefined;
   return typeof current === 'number' && Number.isFinite(current) ? current : Object.hasOwn(MONTHLY_LIMITS, model) ? MONTHLY_LIMITS[model] : null;
 }
 

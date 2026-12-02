@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import pkg from '../package.json' with { type: 'json' };
 import type { KeyCredential, KeyCursor } from './rotation.ts';
 
 /**
@@ -6,7 +7,7 @@ import type { KeyCredential, KeyCursor } from './rotation.ts';
  * than look like a generic SDK, and to send a stable session id so it can route and cache prompts —
  * the Go endpoints refuse a request that carries none, so one is always sent.
  */
-export const USER_AGENT = 'cortico-provider-opencode/0.7.2';
+export const USER_AGENT = `cortico-provider-opencode/${pkg.version}`;
 export const SESSION_HEADER = 'x-opencode-session';
 
 /**

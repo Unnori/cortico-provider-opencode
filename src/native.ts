@@ -14,7 +14,7 @@ import type { Request } from 'cortico/protocol/open-responses/index.ts';
 import { BaseProvider } from 'cortico/providers/base.ts';
 import { buildResponsesBody, ResponsesProvider, type ResponsesProviderOptions } from 'cortico/providers/openai-responses-compat/native.ts';
 import { OpenAIHttpClient } from 'cortico/providers/transport/chat.ts';
-import { retryDelay } from 'cortico/providers/transport/errors.ts';
+import { isContextOverflow, retryDelay } from 'cortico/providers/transport/errors.ts';
 import { mapTools, renderMessagesWithMedia, type CompatMediaOptions } from 'cortico/providers/transport/history.ts';
 import type { NativeChatMessage } from 'cortico/providers/transport/native-types.ts';
 import type { Protocol } from './address.ts';
@@ -32,6 +32,17 @@ import { chatToolMedia } from './protocol-contract.ts';
 
 export { USER_AGENT } from './identity.ts';
 export { OpenCodeMessages, OpenCodeGemini };
+
+/**
+ * Context-overflow detection across all four OpenCode dialects, extending the framework helper with
+ * Gemini-specific token-limit wording (`The input token count (...) exceeds the maximum number of tokens`).
+ */
+export function isOpenCodeContextOverflow(error: { status: number; body: string }): boolean {
+  if (error.status === 413) return true;
+  if (isContextOverflow(error)) return true;
+  if (error.status !== 0 && error.status !== 400) return false;
+  return /(?:input token count|token count|request payload|prompt).{0,60}(?:exceeds|exceeded|too large)|exceeds the maximum number of tokens/i.test(error.body);
+}
 
 export interface ClientOptions extends RequestCredentials {
   baseUrl: string;
@@ -202,15 +213,19 @@ export class OpenCodeProvider extends BaseProvider {
         this.log.warn('opencode: retrying malformed Gemini response', { model: request.model, textOnly, delayMs: 1000 });
         return this.retry(request, fallback, error, true, 1000);
       }
-      if (policy && prepared?.hashes.length && error instanceof GenerationError
-        && [400, 415, 422].includes(error.status) && !error.partial?.output?.length
-        && /(?:image|audio|video|media|mime|file|document).{0,100}(?:unsupported|not supported|invalid|format)|(?:unsupported|invalid).{0,100}(?:image|audio|video|media|mime|file|document)|400102/i.test(error.body + ' ' + error.message)) {
+      const mediaRejected = error instanceof GenerationError && !error.partial?.output?.length && (
+        error.status === 413
+        || ([400, 415, 422].includes(error.status)
+          && !isOpenCodeContextOverflow(error)
+          && /(?:image|audio|video|media|mime|file|document).{0,100}(?:unsupported|not supported|invalid|format)|(?:unsupported|invalid).{0,100}(?:image|audio|video|media|mime|file|document)|400102/i.test(error.body + ' ' + error.message))
+      );
+      if (policy && prepared?.hashes.length && mediaRejected) {
         for (const hash of prepared.hashes) rejected.add(hash);
         while (rejected.size > 512) rejected.delete(rejected.values().next().value!);
         this.rejected.delete(request.model ?? '');
         this.rejected.set(request.model ?? '', rejected);
         while (this.rejected.size > 32) this.rejected.delete(this.rejected.keys().next().value!);
-        policy.dropped?.('upstream rejected media; retrying with text', 'batch');
+        policy.dropped?.(error.status === 413 ? 'request payload too large with media; retrying with text' : 'upstream rejected media; retrying with text', 'batch');
         const fallback = prepareAttachments(request, original, policy, true).options;
         return this.retry(request, fallback, error, Boolean(recoverGemini));
       }

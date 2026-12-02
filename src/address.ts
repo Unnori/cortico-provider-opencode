@@ -61,7 +61,8 @@ export function usageUrl(gateway: Gateway): string {
  */
 export function billingHintOf(baseUrl: string): Billing | null {
   if (!parseGateway(baseUrl)) return null;
-  const path = baseUrl.slice(baseUrl.indexOf(MARKER));
+  const pathname = new URL(baseUrl).pathname;
+  const path = pathname.slice(pathname.indexOf(MARKER));
   if (/(^|\/)go(\/|$)/.test(path)) return 'go';
   // A family path without `/go` is the balance form of the same gateway.
   if (/\/(openai\/v1|anthropic\/v1|google\/v1beta|v1\/models)(\/|$|\?)/.test(path)) return 'balance';

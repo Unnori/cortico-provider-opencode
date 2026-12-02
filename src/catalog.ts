@@ -4,12 +4,18 @@
  * Gateway declarations supply exact input MIME types, context limits and prices. Missing facts can
  * be supplemented from the account's models.dev section. Matched facts are cached for a day under
  * the endpoint directory; every explicit model-list read refreshes gateway declarations.
+ *
+ * Three-tier resilience:
+ * 1. Live gateway query with in-flight deduplication, 20s timeout, redirect rejection and byte caps;
+ * 2. Atomic 24h disk cache (0o700/0o600) + 5m backoff on models.dev failures + mtime-guarded reloads;
+ * 3. Graceful degradation to the last valid cache or bundled gateway snapshot on 5xx / network loss
+ *    (never swallowing 4xx auth refusals, redirects, timeouts, oversize bodies or invalid JSON).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import type { ListedModel } from 'cortico/providers/base.ts';
 import { modelListUrl, parseGateway } from './address.ts';
 import { identityHeaders } from './identity.ts';
-import { auxiliarySignal, parseJsonText, readLimitedText } from './http.ts';
+import { atomicWriteFileSync, auxiliarySignal, parseJsonText, readLimitedText } from './http.ts';
 import type { Billing } from './pricing.ts';
 
 import snapshot from './models-snapshot.json' with { type: 'json' };
@@ -33,20 +39,53 @@ export interface Catalog {
   /** Answers from what is already known; the editor calls this after a list has been fetched. */
   contextWindow(model: string): number | undefined;
   facts(model: string): ModelFacts | undefined;
+  /** Release per-instance tracking state when the provider stops. */
+  stop?(): void;
 }
 
 const CATALOG_URL = 'https://models.dev/api.json';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const FACTS_BACKOFF_MS = 5 * 60 * 1000;
 const MAX_BYTES = 32 * 1024 * 1024;
 const MODEL_LIST_MAX_BYTES = 2 * 1024 * 1024;
+const MAX_CACHE_ENTRIES = 64;
+
+class GatewayHttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = 'GatewayHttpError';
+  }
+}
 
 export function modelsUrl(baseUrl: string, billing: Billing): string {
   const gateway = parseGateway(baseUrl);
   return gateway ? modelListUrl(gateway, billing) : `${baseUrl.replace(/\/+$/, '')}/models`;
 }
 
-async function gatewayRows(opts: CatalogOptions): Promise<Record<string, any>[]> {
-  const key = opts.apiKey?.();
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_CACHE_ENTRIES) {
+    const oldest = map.keys().next();
+    if (oldest.done) break;
+    map.delete(oldest.value);
+  }
+}
+
+function isRedirectFailure(error: unknown): boolean {
+  const seen = [error, (error as { cause?: unknown } | null)?.cause];
+  return seen.some((item) => /redirect/i.test(String(item ?? '')));
+}
+
+function isRetryableOfflineError(error: unknown): boolean {
+  if (error instanceof GatewayHttpError) return error.status >= 500 && error.status <= 599;
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return false;
+  if (isRedirectFailure(error)) return false;
+  return error instanceof TypeError;
+}
+
+async function gatewayRows(opts: CatalogOptions, key: string | undefined): Promise<Record<string, any>[]> {
   const response = await fetch(modelsUrl(opts.baseUrl, opts.billing), {
     signal: auxiliarySignal(),
     redirect: 'error',
@@ -58,9 +97,12 @@ async function gatewayRows(opts: CatalogOptions): Promise<Record<string, any>[]>
   });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
-    throw new Error(`OpenCode model list: HTTP ${response.status}`);
+    throw new GatewayHttpError(response.status, `OpenCode model list: HTTP ${response.status}`);
   }
-  const body = parseJsonText(await readLimitedText(response, MODEL_LIST_MAX_BYTES, 'OpenCode model list'), 'OpenCode model list') as { data?: unknown[] } | null;
+  const body = parseJsonText(
+    await readLimitedText(response, MODEL_LIST_MAX_BYTES, 'OpenCode model list'),
+    'OpenCode model list',
+  ) as { data?: unknown[] } | null;
   const rows = Array.isArray(body?.data) ? body.data : [];
   return rows.flatMap((row) => {
     const id = row && typeof row === 'object' ? (row as { id?: unknown }).id : undefined;
@@ -97,9 +139,20 @@ function readCache(file: string, scope?: string): { fetchedAt: string; models: R
   }
 }
 
+function fileSignature(file: string): string | null {
+  try {
+    const st = statSync(file);
+    return st.isFile() ? `${st.mtimeMs}:${st.size}:${st.ctimeMs}` : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchFacts(ids: readonly string[], billing: Billing): Promise<Record<string, ModelFacts>> {
   const response = await fetch(CATALOG_URL, {
-    headers: { Accept: 'application/json' }, signal: auxiliarySignal(), redirect: 'error',
+    headers: { Accept: 'application/json' },
+    signal: auxiliarySignal(),
+    redirect: 'error',
   });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
@@ -110,8 +163,8 @@ async function fetchFacts(ids: readonly string[], billing: Billing): Promise<Rec
 }
 
 /**
- * The facts one endpoint has learned, shared by cache file so an instance built before the list was
- * fetched still answers afterwards.
+ * The facts one endpoint has learned, bounded and shared by cache file so an instance built before
+ * the list was fetched still answers afterwards.
  */
 const byEndpoint = new Map<string, Record<string, ModelFacts>>();
 export function knownFacts(baseUrl: string, billing: Billing, model: string): ModelFacts | undefined {
@@ -122,65 +175,132 @@ export function knownFacts(baseUrl: string, billing: Billing, model: string): Mo
 }
 
 const shared = new Map<string, Record<string, ModelFacts>>();
+const diskSig = new Map<string, string>();
+const inFlightLists = new Map<string, Promise<ListedModel[]>>();
 
 function load(file: string, scope: string): Record<string, ModelFacts> {
   const key = `${file}|${scope}`;
-  const known = shared.get(key);
-  if (known) return known;
+  const existing = shared.get(key);
+  if (existing) return existing;
   // Model ids are external dictionary keys, including names such as `constructor` or `__proto__`.
   // A null prototype also makes later Object.assign cache merges ordinary data writes.
-  const fromDisk: Record<string, ModelFacts> = Object.assign(Object.create(null), readCache(file, scope)?.models);
-  shared.set(key, fromDisk);
+  const sig = fileSignature(file);
+  const fromDisk: Record<string, ModelFacts> = Object.assign(Object.create(null), sig ? readCache(file, scope)?.models : undefined);
+  if (sig) setBounded(diskSig, key, sig);
+  setBounded(shared, key, fromDisk);
   return fromDisk;
+}
+
+function syncFromDisk(file: string, scope: string, known: Record<string, ModelFacts>): void {
+  const key = `${file}|${scope}`;
+  const sig = fileSignature(file);
+  if (!sig || diskSig.get(key) === sig) return;
+  const fromDisk = readCache(file, scope)?.models;
+  setBounded(diskSig, key, sig);
+  if (fromDisk) Object.assign(known, fromDisk);
+}
+
+function toListedModel(id: string, facts: ModelFacts | undefined): ListedModel {
+  return {
+    id,
+    ...(facts?.name ? { displayName: facts.name } : {}),
+    ...(facts?.context ? { contextWindow: facts.context } : {}),
+    ...(facts?.output ? { maxOutputTokens: facts.output } : {}),
+    ...(facts?.images === undefined ? {} : { inputImages: facts.images }),
+  };
+}
+
+function degradedList(opts: CatalogOptions, known: Record<string, ModelFacts>): ListedModel[] | null {
+  const cachedIds = Object.keys(known);
+  if (cachedIds.length > 0) {
+    return cachedIds.map((id) => toListedModel(id, known[id]));
+  }
+  if (!parseGateway(opts.baseUrl)) return null;
+  const account = snapshot[opts.billing] as Record<string, any>;
+  const snapshotIds = Object.keys(account);
+  if (snapshotIds.length === 0) return null;
+  return snapshotIds.map((id) => toListedModel(id, factsOf(account[id])));
 }
 
 export function createCatalog(opts: CatalogOptions): Catalog {
   const scope = `${opts.baseUrl.replace(/\/+$/, '')}|${opts.billing}`;
+  const cacheKey = `${opts.cacheFile}|${scope}`;
   const known = load(opts.cacheFile, scope);
-  byEndpoint.set(`${opts.baseUrl.replace(/\/+$/, '')}|${opts.billing}`, known);
+  setBounded(byEndpoint, scope, known);
+  let factsBackoffUntil = 0;
+
+  async function fetchLiveModels(key: string | undefined): Promise<ListedModel[]> {
+    let rows: Record<string, any>[];
+    try {
+      rows = await gatewayRows(opts, key);
+    } catch (error) {
+      if (isRetryableOfflineError(error)) {
+        syncFromDisk(opts.cacheFile, scope, known);
+        const fallback = degradedList(opts, known);
+        if (fallback) return fallback;
+      }
+      throw error;
+    }
+    const ids = rows.map((row) => row.id as string);
+    const needsSupplement = rows.some((row) => {
+      const incoming = factsOf(row);
+      return (['input', 'context', 'output', 'name', 'cost'] as const).some(
+        (field) => incoming[field] === undefined && known[row.id]?.[field] === undefined,
+      );
+    });
+    if (needsSupplement && Date.now() >= factsBackoffUntil) {
+      try {
+        Object.assign(known, await fetchFacts(ids, opts.billing));
+        factsBackoffUntil = 0;
+      } catch {
+        // 5m backoff avoids repeatedly downloading a 32 MiB catalog while models.dev is down;
+        // gateway ids remain usable with whatever fields the gateway itself stated.
+        factsBackoffUntil = Date.now() + FACTS_BACKOFF_MS;
+      }
+    }
+    for (const row of rows) known[row.id] = { ...known[row.id], ...factsOf(row) };
+    if (Object.values(known).some((facts) => Object.keys(facts).length)) {
+      try {
+        atomicWriteFileSync(
+          opts.cacheFile,
+          JSON.stringify({ fetchedAt: new Date().toISOString(), scope, models: known }, null, 2),
+        );
+        const sig = fileSignature(opts.cacheFile);
+        if (sig) setBounded(diskSig, cacheKey, sig);
+      } catch {
+        /* Cache is optional. */
+      }
+    }
+    return ids.map((id) => toListedModel(id, known[id]));
+  }
 
   return {
     async listModels(): Promise<ListedModel[]> {
-      const rows = await gatewayRows(opts);
-      const ids = rows.map(row => row.id as string);
-      try {
-        if (rows.some(row => {
-          const incoming = factsOf(row);
-          return (['input', 'context', 'output', 'name', 'cost'] as const).some(key => incoming[key] === undefined && known[row.id]?.[key] === undefined);
-        })) {
-          Object.assign(known, await fetchFacts(ids, opts.billing));
-        }
-      } catch {
-        // the gateway's ids are still a usable list; the fields it cannot state stay absent
-      }
-      for (const row of rows) known[row.id] = { ...known[row.id], ...factsOf(row) };
-      if (Object.values(known).some(facts => Object.keys(facts).length)) {
-        try { writeFileSync(opts.cacheFile, JSON.stringify({ fetchedAt: new Date().toISOString(), scope, models: known }, null, 2)); } catch { /* Cache is optional. */ }
-      }
-      return ids.map((id) => {
-        const facts = known[id];
-        return {
-          id,
-          ...(facts?.name ? { displayName: facts.name } : {}),
-          ...(facts?.context ? { contextWindow: facts.context } : {}),
-          ...(facts?.output ? { maxOutputTokens: facts.output } : {}),
-          ...(facts?.images === undefined ? {} : { inputImages: facts.images }),
-        };
+      const key = opts.apiKey?.();
+      const flightKey = `${cacheKey}|${key ?? ''}`;
+      const active = inFlightLists.get(flightKey);
+      if (active) return active;
+      const promise = fetchLiveModels(key).finally(() => {
+        if (inFlightLists.get(flightKey) === promise) inFlightLists.delete(flightKey);
       });
+      inFlightLists.set(flightKey, promise);
+      return promise;
     },
     facts(model: string) {
-      Object.assign(known, readCache(opts.cacheFile, scope)?.models);
+      syncFromDisk(opts.cacheFile, scope, known);
       const merged = knownFacts(opts.baseUrl, opts.billing, model);
       return known[model] ? { ...merged, ...known[model] } : merged;
     },
     contextWindow(model: string): number | undefined {
       // The endpoint editor asks this right after a list was fetched, which may have happened after
-      // this instance was built, so a miss re-reads what the list wrote.
+      // this instance was built, so a miss checks whether the disk cache changed.
       if (known[model]?.context === undefined) {
-        const fromDisk = readCache(opts.cacheFile, scope)?.models;
-        if (fromDisk) Object.assign(known, fromDisk);
+        syncFromDisk(opts.cacheFile, scope, known);
       }
       return known[model]?.context;
+    },
+    stop() {
+      factsBackoffUntil = 0;
     },
   };
 }

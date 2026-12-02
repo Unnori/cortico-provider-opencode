@@ -28,7 +28,7 @@ export function factsOf(raw: Record<string, any>): ModelFacts {
 }
 
 const aliases: Record<string, string> = {
-  'audio/mp3': 'audio/mpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav',
+  'audio/mp3': 'audio/mpeg', 'audio/mpga': 'audio/mpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav',
   'audio/m4a': 'audio/mp4', 'video/mov': 'video/quicktime', 'video/avi': 'video/x-msvideo',
 };
 export function canonicalMime(mime: string): string {

@@ -1,34 +1,40 @@
 /**
  * OpenCode as a Cortico provider. An endpoint is one OpenCode gateway endpoint: its base URL names the
- * gateway, `options.protocol` picks Responses, Chat Completions or Messages, and `options.billing` picks
- * the account — a Go subscription by default, or the Console balance. Console translates every text
- * model to the API it is asked on, so one endpoint reaches the whole catalogue.
+ * gateway, `options.protocol` picks Responses, Chat Completions, Messages or Gemini, and
+ * `options.billing` picks the account — a Go subscription by default, or the Console balance.
+ * Console translates every text model to the API it is asked on, so one endpoint reaches the whole
+ * catalogue.
  *
  * The model list comes from the gateway root, the prices from the page describing the account the
  * endpoint bills, and the allowance panel reads the Go windows the gateway reports. Nothing about a
  * model is hard-coded: an id is accepted whether or not the list mentions it.
  */
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ProviderModule, ProviderInstance } from 'cortico/providers/base.ts';
 import type { ConfigGroup, LLMProviderEntry, ReasoningTier } from 'cortico/core/types.ts';
 import type { Language } from 'cortico/core/language.ts';
-import { isContextOverflow } from 'cortico/providers/transport/errors.ts';
 import { baseUrlOf, parseGateway, PROTOCOLS, type Protocol } from './address.ts';
 import { BILLING_OPTIONS, billingOf, DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, keyNamesOf, optionsOf, protocolOf } from './options.ts';
 import { createKeyCursor } from './rotation.ts';
-import { guardedMedia, supportsImageMime } from './images.ts';
+import { guardedMedia } from './images.ts';
 import { supportsAttachment } from './attachments.ts';
 import { metadataPrice } from './model-metadata.ts';
 import { createCatalog, knownFacts } from './catalog.ts';
-import { OpenCodeProvider, SpendLedger } from './native.ts';
-import { prices, type Billing, type UsageWindow } from './pricing.ts';
+import { isOpenCodeContextOverflow, OpenCodeProvider, SpendLedger } from './native.ts';
+import { prices, type UsageWindow } from './pricing.ts';
 import { advancePercent, readUsage, type UsageControl } from './usage.ts';
 import { newSession } from './identity.ts';
+import { plainRemote } from './http.ts';
+import { setLocaleStateRoot } from './locales/index.ts';
 import { opencodeText, type OpenCodeText } from './strings.ts';
 import { opencodeWebUi } from './webui/server.ts';
 
 export type { Protocol };
 export { BILLING_OPTIONS, DEFAULT_BILLING, billingOf, protocolOf, type OpenCodeOptions } from './options.ts';
+export { isOpenCodeContextOverflow } from './native.ts';
+
+const GO_PLANS = ['go', 'go-plus', 'go-teams'] as const;
+const ATTACHMENT_MODES = ['auto', 'off'] as const;
 
 function optionsGroup(name: string, language: Language): ConfigGroup {
   const t = opencodeText(language);
@@ -41,8 +47,8 @@ function optionsGroup(name: string, language: Language): ConfigGroup {
       properties: {
         [`providers.${name}.options.protocol`]: { type: 'string', enum: [...PROTOCOLS], title: t.protocol, description: t.protocolHint },
         [`providers.${name}.options.billing`]: { type: 'string', enum: [...BILLING_OPTIONS], title: t.billing, description: t.billingHint },
-        [`providers.${name}.options.goPlan`]: { type: 'string', enum: ['go', 'go-plus', 'go-teams'], title: language === 'en' ? 'Go plan (allowance estimate)' : 'Go 套餐（额度估算）', description: language === 'en' ? 'Used for local allowance estimates; does not change the account billed.' : '仅用于本机额度估算，不改变实际扣费账户。' },
-        [`providers.${name}.options.attachments`]: { type: 'string', enum: ['auto', 'off'], title: language === 'en' ? 'Attachments' : '原生附件', description: language === 'en' ? 'Auto follows model declarations; off sends fallback text.' : 'auto 按模型声明自动发送；off 只保留附件文本。图像开关仍可单独关闭图片。' },
+        [`providers.${name}.options.goPlan`]: { type: 'string', enum: [...GO_PLANS], title: t.goPlan, description: t.goPlanHint },
+        [`providers.${name}.options.attachments`]: { type: 'string', enum: [...ATTACHMENT_MODES], title: t.attachments, description: t.attachmentsHint },
         [`providers.${name}.options.keys`]: { type: 'string', title: t.keys, description: t.keysHint },
       },
     },
@@ -91,7 +97,7 @@ const tiers = (t: OpenCodeText): ReasoningTier[] => [
 export const OPENCODE = {
   id: 'opencode',
   title: 'OpenCode',
-  description: 'OpenCode 的模型供应商:默认走 Go 订阅的额度,支持 Responses、Chat、Messages 与 Gemini,内置价目与额度面板。',
+  description: opencodeText('zh').description,
   describe: { protocols: ['openai-responses', 'openai-chat', 'anthropic-messages', 'gemini'], auth: ['api-key'], local: false, input: ['text', 'image', 'audio', 'video'] },
   defaultBaseUrl: 'https://opencode.ai/inference/go/openai/v1',
   baseUrlSuggestions: [
@@ -102,20 +108,26 @@ export const OPENCODE = {
     const t = opencodeText(language);
     return { title: t.title, description: t.description, reasoningTiers: tiers(t) };
   },
-  // 静态表用中文:describe.json 与市场卡片按这一份导出,中文界面另有 localize() 覆盖。
+  // 静态表用中文：describe.json 与市场卡片按这一份导出，中文及多语界面另有 localize() 覆盖。
   reasoningTiers: tiers(opencodeText('zh')),
   serviceTiers: [],
   normalize,
   config: (name: string, _entry: LLMProviderEntry, language: Language) => [optionsGroup(name, language)],
   validateEntry: (entry: LLMProviderEntry, language: Language) => {
     const t = opencodeText(language);
-    const { protocol, billing, mirrorGoSpend } = optionsOf(entry);
+    if (entry.baseUrl && plainRemote(entry.baseUrl)) throw new Error(t.plainHttp);
+    const opts = optionsOf(entry);
+    const { protocol, billing, mirrorGoSpend, attachments, goPlan } = opts;
     if (protocol !== undefined && !PROTOCOLS.includes(protocol)) throw new Error(t.badProtocol(PROTOCOLS.join(' / ')));
-    if (mirrorGoSpend !== undefined && typeof mirrorGoSpend !== 'boolean') throw new Error('mirrorGoSpend: boolean required');
-    if (optionsOf(entry).attachments !== undefined && !['auto', 'off'].includes(optionsOf(entry).attachments!)) throw new Error('attachments: auto / off');
-    if (optionsOf(entry).goPlan !== undefined && !['go', 'go-plus', 'go-teams'].includes(optionsOf(entry).goPlan!)) throw new Error('goPlan: go / go-plus / go-teams');
+    if (mirrorGoSpend !== undefined && typeof mirrorGoSpend !== 'boolean') throw new Error(t.booleanRequired('mirrorGoSpend'));
+    if (attachments !== undefined && !(ATTACHMENT_MODES as readonly string[]).includes(attachments)) {
+      throw new Error(t.badAttachments(ATTACHMENT_MODES.join(' / ')));
+    }
+    if (goPlan !== undefined && !(GO_PLANS as readonly string[]).includes(goPlan)) {
+      throw new Error(t.badGoPlan(GO_PLANS.join(' / ')));
+    }
     for (const key of ['inputAudio', 'inputVideo', 'inputFiles'] as const) {
-      if (optionsOf(entry)[key] !== undefined && typeof optionsOf(entry)[key] !== 'boolean') throw new Error(`${key}: boolean required`);
+      if (opts[key] !== undefined && typeof opts[key] !== 'boolean') throw new Error(t.booleanRequired(key));
     }
     if (billing !== undefined && !BILLING_OPTIONS.includes(billing)) throw new Error(t.badBilling(BILLING_OPTIONS.join(' / ')));
   },
@@ -129,11 +141,11 @@ export const OPENCODE = {
     const model = request.model ?? '';
     const builtIn = prices(billing, at.startedAt);
     const live = metadataPrice(model, knownFacts(entry.baseUrl, billing, model), billing, at.startedAt);
-    const defaults = live ? [...builtIn.filter(price => !price.models.includes(model)), live] : builtIn;
+    const defaults = live ? [...builtIn.filter((price) => !price.models.includes(model)), live] : builtIn;
     if (billing !== 'go' || optionsOf(entry).mirrorGoSpend !== true || !model) return defaults;
 
     // Follow the same last matching override as Core and leave explicit marginal quotes to Core.
-    let equivalent = live ?? defaults.find(price => price.models.includes(model));
+    let equivalent = live ?? defaults.find((price) => price.models.includes(model));
     for (const definition of entry.pricing ?? []) {
       if (!definition.models.includes(model) && !definition.models.includes('*')) continue;
       if (definition.basis === 'marginal') return defaults;
@@ -147,9 +159,10 @@ export const OPENCODE = {
       source: `OpenCode Go subscription estimate · ${equivalent.source}`,
     }];
   },
-  contextOverflow: isContextOverflow,
+  contextOverflow: isOpenCodeContextOverflow,
   webUi: opencodeWebUi,
   create(name: string, entry: LLMProviderEntry, host): ProviderInstance {
+    if (host.stateDir) setLocaleStateRoot(dirname(host.stateDir));
     const gateway = parseGateway(entry.baseUrl);
     const billing = billingOf(entry);
     const protocol = protocolOf(entry);
@@ -203,13 +216,21 @@ export const OPENCODE = {
       spend: () => ledger.snapshot(),
       advance: (window: UsageWindow) => advancePercent(ledger.snapshot(), window, optionsOf(currentEntry()).goPlan),
     };
-    return {
+    // Declare `handlesRefusedAttachments: true` (supported on Cortico >= 0.2.15) so ProviderRegistry.bind
+    // does not wrap an outer AttachmentFallback that ignores this provider's latest-batch attachmentWindow.
+    const instance: ProviderInstance & { handlesRefusedAttachments?: boolean } = {
       client: provider,
+      handlesRefusedAttachments: true,
       control,
       compatibilityKey: () => [name, protocol, billing],
       listModels: () => catalog.listModels(),
       contextWindow: (model: string) => catalog.contextWindow(model),
+      stop: async () => {
+        ledger.clear();
+        catalog.stop?.();
+      },
     };
+    return instance;
   },
 } satisfies ProviderModule;
 
