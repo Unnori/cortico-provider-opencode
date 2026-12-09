@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nullLogger } from 'cortico/core/util.ts';
-import { functionCall, functionResult, message, record } from 'cortico/protocol/open-responses/context.ts';
+import { functionCall, functionResult, message, record, responseRecords } from 'cortico/protocol/open-responses/context.ts';
 import { OpenCodeProvider } from '../src/native.ts';
 import { buildGeminiBody, GeminiAssembly, geminiSchema, parseGeminiResponse } from '../src/gemini.ts';
 import { buildMessagesBody, MessagesAssembly, parseMessages } from '../src/anthropic.ts';
@@ -368,5 +368,122 @@ describe('documented protocol contracts', () => {
     await client.respond({ model: 'gemini-4-argon', input: 'hi' });
     expect(headers.Authorization).toBe('Bearer fixture-key');
     expect(headers).not.toHaveProperty('x-goog-api-key');
+  });
+
+  it.each([true, false])('honors keepThinking=%s on Chat across turns, active tool loops, and head entries', async keep => {
+    const context = [
+      message('user', 'head prompt', { head: true }),
+      record({ type: 'reasoning', id: 'rs_head', summary: [{ type: 'summary_text', text: 'S0' }] }, { head: true }),
+      message('assistant', 'head reply', { head: true }),
+      message('user', 'turn 1'),
+      record({ type: 'reasoning', id: 'rs_t1_call', summary: [{ type: 'summary_text', text: 'T1_CALL' }] }, { responseId: 'resp_1' }),
+      functionCall('c1', 'draw', '{}', { responseId: 'resp_1' }),
+      functionResult('c1', 'drawn'),
+      record({ type: 'reasoning', id: 'rs_t1_final', summary: [{ type: 'summary_text', text: 'T1_FINAL' }] }, { responseId: 'resp_2' }),
+      message('assistant', 'done 1', { responseId: 'resp_2' }),
+      message('user', 'turn 2'),
+      record({ type: 'reasoning', id: 'rs_curr', summary: [{ type: 'summary_text', text: 'CURR' }] }, { responseId: 'resp_3' }),
+      functionCall('c2', 'draw', '{}', { responseId: 'resp_3' }),
+      functionResult('c2', 'drawn 2'),
+    ];
+    const original = structuredClone(context);
+    let body: any;
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => { body = JSON.parse(init.body); return new Response(JSON.stringify(answer('chat'))); }));
+    const client = new OpenCodeProvider({ baseUrl: 'https://fixture.invalid', protocol: 'chat', keepThinking: () => keep });
+    await client.respond({ model: 'fixture', input: [] }, { context });
+    const assistants = body.messages.filter((m: any) => m.role === 'assistant');
+    expect(assistants).toHaveLength(4);
+    expect(assistants[0].reasoning_content).toBe('S0');
+    expect(assistants[1].reasoning_content).toBe(keep ? 'T1_CALL' : undefined);
+    expect(assistants[2].reasoning_content).toBe(keep ? 'T1_FINAL' : undefined);
+    expect(assistants[3].reasoning_content).toBe('CURR');
+    expect(context).toEqual(original);
+  });
+
+  it('treats external_event_frame as a Chat round boundary when keepThinking is false', async () => {
+    const context = [
+      message('user', 'hi'),
+      record({ type: 'reasoning', id: 'rs_old', summary: [{ type: 'summary_text', text: 'OLD' }] }, { responseId: 'resp_1' }),
+      message('assistant', 'standing by', { responseId: 'resp_1' }),
+      functionCall('evf', 'external_event_frame', '{}'),
+      functionResult('evf', 'tick'),
+      record({ type: 'reasoning', id: 'rs_now', summary: [{ type: 'summary_text', text: 'NOW' }] }, { responseId: 'resp_2' }),
+      functionCall('c1', 'draw', '{}', { responseId: 'resp_2' }),
+      functionResult('c1', 'ok'),
+    ];
+    let body: any;
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => { body = JSON.parse(init.body); return new Response(JSON.stringify(answer('chat'))); }));
+    const client = new OpenCodeProvider({ baseUrl: 'https://fixture.invalid', protocol: 'chat', keepThinking: () => false });
+    await client.respond({ model: 'fixture', input: [] }, { context });
+    const assistants = body.messages.filter((m: any) => m.role === 'assistant');
+    expect(assistants).toHaveLength(2);
+    expect(assistants[0].reasoning_content).toBeUndefined();
+    expect(assistants[1].reasoning_content).toBe('NOW');
+  });
+
+  it('omits Chat reasoning_content when thinking is disabled or only encrypted_content is present', async () => {
+    const capture = async (req: any, context: any[]) => {
+      let body: any;
+      vi.stubGlobal('fetch', vi.fn(async (_url, init) => { body = JSON.parse(init.body); return new Response(JSON.stringify(answer('chat'))); }));
+      const client = new OpenCodeProvider({ baseUrl: 'https://fixture.invalid', protocol: 'chat', keepThinking: () => true });
+      await client.respond(req, { context });
+      return body;
+    };
+
+    const offBody = await capture(
+      { model: 'fixture', input: [], reasoning: { effort: 'none' } },
+      [
+        record({ type: 'reasoning', id: 'rs_head', summary: [{ type: 'summary_text', text: 'S0' }] }, { head: true }),
+        message('assistant', 'head reply', { head: true }),
+        message('user', 'plain'),
+        record({ type: 'reasoning', id: 'rs_old', summary: [{ type: 'summary_text', text: 'OLD' }] }, { responseId: 'resp_1' }),
+        message('assistant', 'done', { responseId: 'resp_1' }),
+        message('user', 'next'),
+      ],
+    );
+    expect(offBody.reasoning_effort).toBe('none');
+    expect(offBody.messages.some((m: any) => 'reasoning_content' in m)).toBe(false);
+
+    const encryptedBody = await capture(
+      { model: 'fixture', input: [] },
+      [
+        message('user', 'from responses'),
+        record({ type: 'reasoning', id: 'rs_enc', summary: [], encrypted_content: 'SEALED' }, { responseId: 'resp_enc' }),
+        message('assistant', 'ok', { responseId: 'resp_enc' }),
+        message('user', 'continue'),
+      ],
+    );
+    expect(JSON.stringify(encryptedBody)).not.toContain('SEALED');
+    expect(encryptedBody.messages.filter((m: any) => m.role === 'assistant')[0].reasoning_content).toBeUndefined();
+  });
+
+  it('normalizes inbound Chat reasoning, reasoning_text, and plaintext reasoning_details across streaming and unary paths', async () => {
+    const sseBody = [
+      { id: 'gen-1', choices: [{ index: 0, delta: { role: 'assistant', reasoning: 'step1 ', reasoning_details: [{ type: 'reasoning.text', text: 'step1 ' }] } }] },
+      { id: 'gen-1', choices: [{ index: 0, delta: { reasoning_text: 'step2 ' } }] },
+      { id: 'gen-1', choices: [{ index: 0, delta: { reasoning_details: [{ type: 'reasoning.text', text: 'step3' }, { type: 'reasoning.encrypted', data: 'SEALED' }] } }] },
+      { id: 'gen-1', choices: [{ index: 0, delta: { reasoning_content: ' step4', reasoning: 'dup' } }] },
+      { id: 'gen-1', choices: [{ index: 0, delta: { content: 'done' }, finish_reason: 'stop' }] },
+    ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n';
+
+    let replayBody: any;
+    let call = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      call += 1;
+      if (call === 1) return new Response(sseBody, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      replayBody = JSON.parse(init.body);
+      return Response.json({ id: 'gen-2', choices: [{ index: 0, message: { role: 'assistant', content: 'ok', reasoning: 'unary thought' }, finish_reason: 'stop' }] });
+    }));
+
+    const client = new OpenCodeProvider({ baseUrl: 'https://fixture.invalid', protocol: 'chat', keepThinking: () => true });
+    const g1 = await client.respond({ model: 'fixture', input: 'hi' }, { onEvent: () => {} });
+    const context = [message('user', 'hi'), ...responseRecords(g1.response, g1.origin), message('user', 'next')];
+    const g2 = await client.respond({ model: 'fixture', input: [] }, { context, origin: g1.origin });
+
+    expect(replayBody.messages.find((m: any) => m.role === 'assistant').reasoning_content).toBe('step1 step2 step3 step4');
+    expect(replayBody.messages.find((m: any) => m.role === 'assistant').reasoning_content).not.toContain('SEALED');
+    expect(g2.response.output.find((i: any) => i.type === 'reasoning')).toEqual(
+      expect.objectContaining({ content: [{ type: 'reasoning_text', text: 'unary thought' }] }),
+    );
   });
 });

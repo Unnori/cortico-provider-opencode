@@ -9,13 +9,14 @@
  */
 import type { Logger, ModelSpec, ToolSchema } from 'cortico/core/types.ts';
 import { nullLogger } from 'cortico/core/util.ts';
-import type { GenerateOptions, Generation } from 'cortico/core/generation.ts';
-import type { Request } from 'cortico/protocol/open-responses/index.ts';
+import type { GenerateOptions, Generation, TokenMeters } from 'cortico/core/generation.ts';
+import type { Request, Response, StreamEvent } from 'cortico/protocol/open-responses/index.ts';
 import { BaseProvider } from 'cortico/providers/base.ts';
 import { buildResponsesBody, ResponsesProvider, type ResponsesProviderOptions } from 'cortico/providers/openai-responses-compat/native.ts';
 import { OpenAIHttpClient } from 'cortico/providers/transport/chat.ts';
+import { ChatResponseAssembly, parseChatResponse, type ResponseAssembly } from 'cortico/providers/transport/response-assembly.ts';
 import { isContextOverflow, retryDelay } from 'cortico/providers/transport/errors.ts';
-import { mapTools, renderMessagesWithMedia, type CompatMediaOptions } from 'cortico/providers/transport/history.ts';
+import { dropPastThinking, mapTools, renderMessagesWithMedia, type CompatMediaOptions } from 'cortico/providers/transport/history.ts';
 import type { NativeChatMessage } from 'cortico/providers/transport/native-types.ts';
 import type { Protocol } from './address.ts';
 import { OpenCodeMessages } from './anthropic.ts';
@@ -29,6 +30,7 @@ import { applyGatewayMeters } from './meters.ts';
 import { salvagePartial } from './salvage.ts';
 import { chatImageCount, mediaForRequest, requestImageCount, sanitizeNativeImages } from './images.ts';
 import { chatToolMedia } from './protocol-contract.ts';
+import { EXTERNAL_EVENT_FRAME } from './attachment-window.ts';
 
 export { USER_AGENT } from './identity.ts';
 export { OpenCodeMessages, OpenCodeGemini };
@@ -48,17 +50,114 @@ export interface ClientOptions extends RequestCredentials {
   baseUrl: string;
   log?: Logger;
   media?: CompatMediaOptions;
+  keepThinking?: () => boolean;
+}
+
+/**
+ * Enforce `keepThinking` across Chat Completions rounds while keeping the active tool loop and `head`
+ * synthetic opening reasoning intact when past thinking is dropped.
+ */
+function roundReasoning(messages: NativeChatMessage[], keepThinking: boolean): NativeChatMessage[] {
+  if (keepThinking) return messages;
+  let roundStart = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (!message.head && message.role === 'user') {
+      roundStart = i;
+      break;
+    }
+    if (
+      message.role === 'assistant' &&
+      message.tool_calls?.some((call) => call.function.name === EXTERNAL_EVENT_FRAME)
+    ) {
+      // `nativeChatInput` merges an external event frame after a text-only reply into that prior assistant
+      // message, so anything up to and including the frame belongs to the completed round.
+      roundStart = i + 1;
+      break;
+    }
+  }
+  const before = messages.slice(0, roundStart);
+  const round = messages.slice(roundStart);
+  return before.length === 0 ? round : [...dropPastThinking(before), ...round];
+}
+
+function extractReasoningFallback(container: Record<string, unknown>): string {
+  if (typeof container.reasoning === 'string' && container.reasoning) return container.reasoning;
+  if (typeof container.reasoning_text === 'string' && container.reasoning_text) return container.reasoning_text;
+  if (!Array.isArray(container.reasoning_details)) return '';
+  let text = '';
+  for (const part of container.reasoning_details) {
+    if (!part || typeof part !== 'object') continue;
+    const detail = part as Record<string, unknown>;
+    if (detail.type === 'reasoning.text' && typeof detail.text === 'string') text += detail.text;
+  }
+  return text;
+}
+
+/**
+ * Normalize OpenCode/OpenRouter Chat Completions reasoning fields (`reasoning`, `reasoning_text`,
+ * `reasoning_details` plaintext entries) onto `reasoning_content` for Cortico's shared Chat assembly.
+ */
+function normalizeChatReasoning(payload: unknown, field: 'delta' | 'message'): unknown {
+  if (!payload || typeof payload !== 'object') return payload;
+  const raw = payload as Record<string, unknown>;
+  const choices = Array.isArray(raw.choices) ? raw.choices : null;
+  if (!choices?.length) return payload;
+  let changed = false;
+  const nextChoices = choices.map((entry) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const choice = entry as Record<string, unknown>;
+    const container = choice[field];
+    if (!container || typeof container !== 'object') return entry;
+    const rec = container as Record<string, unknown>;
+    if (typeof rec.reasoning_content === 'string' && rec.reasoning_content) return entry;
+    const fallback = extractReasoningFallback(rec);
+    if (!fallback) return entry;
+    changed = true;
+    return { ...choice, [field]: { ...rec, reasoning_content: fallback } };
+  });
+  return changed ? { ...raw, choices: nextChoices } : payload;
+}
+
+class OpenCodeChatAssembly implements ResponseAssembly {
+  private readonly inner: ChatResponseAssembly;
+
+  constructor(request: Request) {
+    this.inner = new ChatResponseAssembly(request);
+  }
+
+  feed(payload: unknown, emit: (event: StreamEvent) => void): void {
+    this.inner.feed(normalizeChatReasoning(payload, 'delta'), emit);
+  }
+
+  finish(emit: (event: StreamEvent) => void): Response {
+    return this.inner.finish(emit);
+  }
+
+  snapshot(): Response | null {
+    return this.inner.snapshot();
+  }
+
+  serviceTier(): string | null {
+    return this.inner.serviceTier();
+  }
+
+  meters(): TokenMeters {
+    return this.inner.meters();
+  }
 }
 
 /** Chat Completions with the gateway identity scoped to each request. */
 export class OpenCodeChat extends OpenAIHttpClient {
   private readonly media?: CompatMediaOptions;
+  private readonly keepThinking?: () => boolean;
   private readonly identity: RequestIdentity;
 
   constructor(opts: ClientOptions) {
     super(opts.baseUrl, opts.log ?? nullLogger());
     this.identity = new RequestIdentity(opts);
     this.media = opts.media;
+    this.keepThinking = opts.keepThinking;
   }
 
   setBaseUrl(baseUrl: string): void {
@@ -77,10 +176,25 @@ export class OpenCodeChat extends OpenAIHttpClient {
     return this.identity.run(options.sessionId, () => super.respond(request, options));
   }
 
+  protected override responseAssembly(request: Request): ResponseAssembly {
+    return new OpenCodeChatAssembly(request);
+  }
+
+  protected override parseResponse(raw: unknown, request: Request): ReturnType<typeof parseChatResponse> {
+    return parseChatResponse(normalizeChatReasoning(raw, 'message'), request);
+  }
+
   protected buildBody(spec: ModelSpec, messages: NativeChatMessage[], tools?: ToolSchema[]): Record<string, unknown> {
+    const history = roundReasoning(messages, this.keepThinking?.() !== false);
     const body: Record<string, unknown> = {
       model: spec.model,
-      messages: chatToolMedia(chatMediaParts(renderMessagesWithMedia(messages, mediaForRequest(this.media, chatImageCount(messages))))),
+      messages: chatToolMedia(
+        chatMediaParts(
+          renderMessagesWithMedia(history, mediaForRequest(this.media, chatImageCount(history)), {
+            keepReasoning: spec.thinking,
+          }),
+        ),
+      ),
     };
     // Leaving the field out does not mean off: the service then reasons on its own (85 reasoning tokens
     // measured on a plain question). `none` is what stops it.
@@ -191,7 +305,7 @@ export class OpenCodeProvider extends BaseProvider {
       : opts.protocol === 'gemini'
         ? new OpenCodeGemini(shared)
         : opts.protocol === 'chat'
-          ? new OpenCodeChat(shared)
+          ? new OpenCodeChat({ ...shared, keepThinking: opts.keepThinking })
           : new OpenCodeResponses({ ...shared, keepThinking: opts.keepThinking, reasoningReplay: 'encrypted' });
   }
 

@@ -1,7 +1,7 @@
 import type { ContextRecord } from 'cortico/protocol/open-responses/context.ts';
 
 /** Core's external-event delivery marker, not a model-generated tool call. */
-const EXTERNAL_EVENT_FRAME = 'external_event_frame';
+export const EXTERNAL_EVENT_FRAME = 'external_event_frame';
 
 function modelOutput(entry: ContextRecord): boolean {
   if (entry.context.head) return false;
