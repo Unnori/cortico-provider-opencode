@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.4
+
+修复 Chat Completions 协议下 `keepThinking` 历史思考回放失效，以及流式/非流式入站思考文本字段的兼容性解析问题。
+
+### Chat 协议思考链修复
+
+- 向 `OpenCodeChat` 透传宿主的 `keepThinking` 回调，并向 `renderMessagesWithMedia` 传递 `{ keepReasoning: spec.thinking }`，避免历史与当前轮次 `reasoning_content` 被无条件剥离。
+- 新增 `roundReasoning` 轮次裁剪：关闭历史保留时，以最新非 `head` 用户消息与 `external_event_frame`（含并入前一条纯文本回复的场景）为界移除已完成轮次推理，保留 `head` 合成开头与当前活跃工具回路；关闭思考（`reasoning.effort: "none"`）时不输出 `reasoning_content`，且跨协议 `encrypted_content` 不泄漏至 Chat 请求。
+- 为 `OpenCodeChat` 补齐 `OpenCodeChatAssembly` 与非流式归一化，在 `reasoning_content` 缺失时将 `reasoning`、`reasoning_text` 及 `reasoning_details` 中的 `reasoning.text` 明文归入 `reasoning_content`（忽略 `reasoning.encrypted`），修复 `hy4` 等路由流式仅下发 `delta.reasoning` 导致无法保存和回放推理的问题。
+
 ## 0.7.3
 
 加固传输与目录缓存安全、修复面板异步竞态并解耦宿主样式、收口多语言与用户外部翻译槽位，并按 11 月 30 日后原价更新价目快照。
