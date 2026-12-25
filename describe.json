@@ -7,6 +7,7 @@
       "gemini"
     ],
     "auth": [
+      "oauth",
       "api-key"
     ],
     "local": false,
@@ -17,7 +18,7 @@
       "video"
     ],
     "title": "OpenCode",
-    "description": "OpenCode 的模型供应商：默认走 Go 订阅额度，支持 Responses、Chat、Messages 与 Gemini，内置价目与额度面板。",
+    "description": "OpenCode 的模型供应商：支持 Go 订阅、按量付费与自定义接入（BYOK / 网关反代），覆盖 Chat、Responses、Messages 与 Gemini 四协议，内置多工作区浏览器 OAuth、官方只读目录计价与额度面板。",
     "reasoningTiers": [
       {
         "id": "off",

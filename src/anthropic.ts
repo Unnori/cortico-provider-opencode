@@ -13,6 +13,7 @@ import type { Logger, ModelSpec } from 'cortico/core/types.ts';
 import { nullLogger } from 'cortico/core/util.ts';
 import type { GenerateOptions, Generation, TokenMeters } from 'cortico/core/generation.ts';
 import type { Request, Response, StreamEvent } from 'cortico/protocol/open-responses/index.ts';
+import { ResponseProtocolError } from 'cortico/protocol/open-responses/stream.ts';
 import { OpenAIHttpClient } from 'cortico/providers/transport/chat.ts';
 import { ChatResponseAssembly, type ResponseAssembly } from 'cortico/providers/transport/response-assembly.ts';
 import { StreamErrorEvent } from 'cortico/providers/transport/errors.ts';
@@ -73,9 +74,19 @@ function blocksOf(content: unknown): Block[] {
     if (value?.type === 'text' && typeof value.text === 'string' && value.text) blocks.push({ type: 'text', text: value.text });
     else if (value?.type === 'file') {
       const data = parseDataUrl(String(value.file?.file_data ?? ''));
-      if (data) blocks.push({ type: 'document', source: data.mime === 'text/plain'
-        ? { type: 'text', media_type: 'text/plain', data: data.bytes.toString('utf8') }
-        : { type: 'base64', media_type: data.mime, data: data.bytes.toString('base64') }, ...(value.file?.filename ? { title: value.file.filename } : {}) });
+      if (data) {
+        if (data.mime.startsWith('video/')) {
+          blocks.push({ type: 'video', source: { type: 'base64', media_type: data.mime, data: data.bytes.toString('base64') } });
+        } else {
+          blocks.push({
+            type: 'document',
+            source: data.mime === 'text/plain'
+              ? { type: 'text', media_type: 'text/plain', data: data.bytes.toString('utf8') }
+              : { type: 'base64', media_type: data.mime, data: data.bytes.toString('base64') },
+            ...(value.file?.filename ? { title: value.file.filename } : {}),
+          });
+        }
+      }
     }
     else if (value?.type === 'image_url') {
       const match = /^data:([^;]+);base64,(.*)$/s.exec(String(value.image_url?.url ?? ''));
@@ -304,7 +315,7 @@ export class MessagesAssembly implements ResponseAssembly {
 
   /** A missing terminal delta stays a failure; the wrapper can retain partial text as incomplete. */
   finish(emit: (event: StreamEvent) => void): Response {
-    if (!this.closed) throw new StreamErrorEvent('Messages stream ended without message_delta');
+    if (!this.closed) throw new ResponseProtocolError('Messages stream ended without message_delta');
     const response = this.inner.finish(emit);
     const blocks = this.thinking.filter(block => block.type === 'redacted_thinking' || block.signature);
     if (blocks.length) {
@@ -365,7 +376,7 @@ export class OpenCodeMessages extends OpenAIHttpClient {
   }
 
   override respond(request: Request, options: GenerateOptions = {}): Promise<Generation> {
-    return this.identity.run(options.sessionId, () => super.respond(request, options));
+    return this.identity.runAsync(options.sessionId, () => super.respond(request, options));
   }
 
   protected override buildResponseBody(request: Request, options: GenerateOptions): Record<string, unknown> {
@@ -394,7 +405,7 @@ export class OpenCodeMessages extends OpenAIHttpClient {
   }
 
   protected override async onAuthError(): Promise<boolean> {
-    return this.identity.keyRefused();
+    return this.identity.authRefused();
   }
 
   protected headers(): Record<string, string> {

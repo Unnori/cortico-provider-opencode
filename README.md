@@ -45,9 +45,10 @@
 
 ## ✨ 核心能力
 
+- **三页签接入控制台（Go 订阅 / 按量付费 / 自定义）**：主界面提供显著的三页签切换、实时协议路由预览条与四协议可视化卡片；切换到 **「自定义」** 页签即可手动填写 API 地址（原生兼容 **BYOK 工作区托管连接 `/inference/custom/<connection_id>`** 与 LiteLLM / Bifrost / Portkey 等企业网关反代），并将下方身份凭据自动收敛为纯 API Key 输入；Go 订阅档位由服务端与响应计费源自动识别，无需手填。
+- **面板独立密钥托管与多工作区 Console OAuth**：移除下方重复的宿主连接地址与密钥表单，由接入面板统一托管端点私有密钥（`0o600` 原子存储，兼容 `.env` 与多密钥轮转）并提供一键连接测试；支持官方 **OpenCode Console 多工作区浏览器登录**（`supports_org_scope: true` + `x-org-id` 路由，浏览器直接选择目标工作区、自动刷新与云端撤权）。
 - **四协议统一接入**：单条端点按 `options.protocol` 自由切换 `chat`（默认）、`responses`、`anthropic`（Messages）与 `gemini`，覆盖文本、推理、工具调用与原生多模态附件。
-- **Go 订阅与按量余额双轨计费**：默认走 `go` 订阅额度，也可切 `balance` 按量余额；留空时根据粘贴地址自动识别，不把余额端点误刷进订阅路径。
-- **内置价目表与订阅额度面板**：随模型实时展示输入/输出/缓存写入/模态费率并支持手填覆盖；Go 端点自带 5 小时 / 每周 / 每月三个额度窗口进度条与重置倒计时，打开面板不偷跑请求。
+- **官方只读目录计价与双层订阅额度面板**：默认自动拉取并填入 OpenCode 官方目录价格（主面板只读展示，自定义覆盖与 JSON 规则收纳于折叠的「高级计价设置」）；模型选择页默认折叠高级生成参数；Go 端点自带 5 小时 / 每周 / 每月三窗双层进度条与重置倒计时，打开面板不偷跑请求。
 - **最新批次原生附件与尺寸护栏**：图片、音频、视频、PDF/文档仅随最新一批投递发送，自动按真实文件头与像素尺寸校验，不篡改存储历史。
 - **多密钥顺序轮转与传输加固**：支持分号配置多把备用密钥变量名按序轮转；公网地址强制 HTTPS、拒绝重定向泄密、错误正文截断前统一脱敏、目录缓存原子落盘并在 5xx/断网时优雅降级。
 
@@ -69,6 +70,7 @@
 | `https://opencode.ai/inference/go/openai/v1` | Go 订阅（默认值） |
 | `https://opencode.ai/inference/openai/v1` | Console 按量余额 |
 | `https://opencode.ai/inference` | 裸网关根，默认走 Go 订阅，家族路径由协议补齐 |
+| `https://opencode.ai/inference/custom/conn_...` | BYOK 工作区托管连接（直连协议端点，模型目录走 `/console/api/v1/models`） |
 | 自定义代理 / 私有网关地址 | 原样使用，不改写路径（公网地址必须为 `https://`） |
 
 - `options.billing` 取值：`go`（Go / Go Plus / Go Teams 订阅额度，路径带 `/go`）或 `balance`（Console 余额按次计费，不带 `/go`）。
@@ -103,9 +105,9 @@
 
 | 协议 | 图片 | 文档 | 音频 | 视频 | 编码格式与说明 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `chat` | ✅ | ✅ | ❌ | ❌ | 图片走 `image_url`，PDF 走 `file`；音视频限定为原生 `gemini` |
-| `responses` | ✅ | ✅ | ❌ | ❌ | 图片走 `input_image`，受支持的 PDF / 文本与办公文档走 `input_file` |
-| `anthropic` | ✅ | ✅ | ❌ | ❌ | 图片走 `image`，PDF / `text/plain` 走 `document`；工具回执内保留原生内容块 |
+| `chat` | ✅ | ✅ | ✅ | ✅ | 图片走 `image_url`，PDF 走 `file`，音频走 `input_audio`（Qwen Omni 自动采用 `data:` URL），视频走 `video_url`（按模型声明放行） |
+| `responses` | ✅ | ✅ | ✅ | ✅ | 图片走 `input_image`，受支持的 PDF / 文本与办公文档走 `input_file`，音频走 `input_audio`，视频走 `input_video`（含工具回执） |
+| `anthropic` | ✅ | ✅ | ❌ | ✅ | 图片走 `image`，PDF / `text/plain` 走 `document`，模型声明支持的视频走 `video` 块（工具回执内保留原生块）；Messages 协议无音频块 |
 | `gemini` | ✅ | ✅ | ✅ | ✅ | 模型声明支持的图片、原生音频（保留源字节，识别 MP3 别名 / Ogg Opus / 带 ID3 的 AAC）、视频与 PDF 均走 `inlineData` |
 
 - **最新批次发送窗口（`0.7.1+`）**：原生附件仅随最新一批投递及其工具循环发送；下一批用户消息或 Core 外部事件到达后，旧附件只保留说明文字、引用与既有回答，不再重复传输原始字节，也不改写存储历史。追问原文件细节时，由你重新上传或由 World/工具重新附带原 blob 句柄即可。
@@ -127,9 +129,9 @@
 > <img src="https://img.sqnori.com/stickers/Nori_peek.webp" width="58" align="left" alt="Nori 扶墙探头观察" />
 > <strong>安静看数不偷跑</strong>：打开订阅额度面板不会在后台擅自发网；先经本地只读 <code>state</code> 核对地址与已保存密钥，点击「立即刷新」成功读取官方额度后才开启每 5 分钟轮询，两次刷新之间由本机消耗账本平滑推进进度条。<br clear="left" />
 
-端点编辑页的段落按 **连接 → 模型与生成 → 订阅额度 → 模型输入与计价 → 协议** 顺序排列：
+端点编辑页的段落按 **接入方式与认证 → 模型与生成（高级参数默认折叠）→ 订阅额度 → 模型输入与计价 → 协议** 顺序排列：
 
-- **自动计价与手填覆盖**：优先采用网关实时 `cost` 声明，其次内置 2026-11-17 快照与官方价表，覆盖未缓存输入、输出（含推理）、缓存读取、不同时长缓存写入及音视频模态费率，完整 JSON 保留上下文阶梯与峰谷时段规则；未声明费率保持留空而不猜为免费。点「恢复自动价格」可清除当前模型与通配覆盖，其他模型专用覆盖不受影响。
+- **官方目录只读计价与高级自定义覆盖**：自动拉取网关实时 `cost` 目录声明（辅以内置快照兜底），主界面以只读报价卡片展示未缓存输入、输出（含推理）、缓存读取/写入及多模态费率；仅在展开底部「高级计价设置」抽屉时才允许修改自定义费率或完整 JSON 规则，点「恢复官方自动价格」即可一键还原。
 - **Go 折算与余额分离**：`balance` 计入 `marginal`（实际余额支出），`go` 计入 `equivalent`（订阅折算额）。新建 Go 端点默认开启「同步 Go 折算额到『实际支出』」（`options.mirrorGoSpend`），手填实际支出费率优先；当网关明确回报某次请求已由 Console 余额扣费（如 Go 超额转余额）时，「实际支出」直接记录网关美元金额，且不重复计入 Go 额度估算。
 - **订阅额度面板（仅 Go）**：展示每 5 小时、每周、每月三个窗口的进度条与重置倒计时，数据源为 [OpenCode Go 官方额度接口](https://opencode.ai/docs/console/go/#usage)；两次查询之间按本机账本消耗估算推进（5 小时占月额度 20%、每周 50%、每月 100%），脚注标明「含本机消耗估算」，下一次网关读数到达即覆盖校正。
 
@@ -164,8 +166,9 @@
 | 选项键 | 可选值 / 格式 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `protocol` | `chat` / `responses` / `anthropic` / `gemini` | `chat` | 与网关通信的协议族 |
+| `accessMode` | `go` / `balance` / `custom` | 按地址与 `billing` 自动识别 | 顶层接入方式页签（`custom` 模式自动锁定为 `api-key`） |
 | `billing` | `go` / `balance` | 按地址识别，裸根默认 `go` | 计费账户（订阅额度 vs Console 余额） |
-| `goPlan` | `go` / `go-plus` / `go-teams` | `go` | 仅调整本机额度估算的月度限额，不改变实际扣费账户 |
+| `authMode` | `api-key` / `oauth` | `api-key` | 认证方式（面板私有密钥 / `.env` vs Console 多工作区浏览器 OAuth） |
 | `attachments` | `auto` / `off` | `auto` | 原生附件总开关，`off` 时全部附件仅发文本 |
 | `inputAudio` / `inputVideo` / `inputFiles` | `boolean` | 省略为自动 | 在面板中独立关闭音频、视频或 PDF/文件输入（图片共用宿主 `multimodal`） |
 | `mirrorGoSpend` | `boolean` | 新建 Go 端点默认 `true` | 将 Go 订阅折算额同步计入「实际支出」，手动实际支出费率优先 |
@@ -187,7 +190,7 @@ WebUI 界面内置简体中文（`zh` 主源）、英文（`en`）与繁体中�
 | :--- | :--- |
 | `OpenCode usage: HTTP 401` | 报错中的 `[key sent via bearer, N chars]` / `[no key]` 会标明密钥是否发出；推理可用不代表额度可读，请核对工作区是否开通 Go 订阅或改用同一密钥。模块会自动补试 `x-api-key` 并记住有效头。 |
 | `400 Model is unavailable` | 所选模型不在当前计费账户清单中（如把仅限 `balance` 的模型发到了 `go` 端点）。切换 `options.billing` 或换用该账户可用模型。 |
-| 音视频开关置灰 | 音视频仅在显式选择 `options.protocol: gemini` 且模型声明支持时开放，扩展不会擅自切换协议。 |
+| 音视频开关置灰 | 开关仅在“所选模型声明支持 ∩ 当前协议支持”时开放（例如 `anthropic` Messages 协议本身不支持音频，或所选模型未声明音视频能力）；扩展不会擅自切换协议。 |
 | 找不到额度面板 | Provider 面板作为端点编辑页段落展示，需在 Cortico / Coopanion WebUI 中切换到**高级模式**查看。 |
 
 ### 已知限制
@@ -207,9 +210,9 @@ WebUI 界面内置简体中文（`zh` 主源）、英文（`en`）与繁体中�
 | `src/protocol-contract.ts` / `src/signatures.ts` / `src/salvage.ts` | 型号思考参数表、Gemini `thoughtSignature` 有界缓存与断流半文 `fallback` 抢救 |
 | `src/attachments.ts` / `src/attachment-window.ts` / `src/images.ts` | 最新批次附件窗口、真实文件头校验、图片像素限制与文本降级 |
 | `src/catalog.ts` / `src/model-metadata.ts` / `src/pricing.ts` / `src/meters.ts` | 三层模型目录缓存（去重/退避/降级）、条件费率求值、官方价目与网关细分计量 |
-| `src/http.ts` / `src/identity.ts` / `src/rotation.ts` / `src/usage.ts` | 公网明文 HTTP 拦截、流式字节封顶、截断前脱敏、`x-opencode-session`、多密钥轮转与 Go 额度读取 |
+| `src/http.ts` / `src/identity.ts` / `src/api-key.ts` / `src/oauth.ts` / `src/rotation.ts` / `src/usage.ts` | 公网明文 HTTP 拦截、流式字节封顶、截断前脱敏、`x-opencode-session`、私有密钥库、多工作区 Console OAuth（`x-org-id`）、多密钥轮转与 Go 额度读取 |
 | `src/locales/` & `src/strings.ts` | 单一真源平铺多语言 JSON 与五道护栏外部翻译加载器 |
-| `src/webui/` & `dist/webui.{js,css}` | 宿主页签轻融合面板（订阅额度 + 模型输入与计价）与预构建浏览器产物 |
+| `src/webui/` & `dist/webui.{js,css}` | 三页签接入控制台、双层订阅额度面板、只读官方目录计价账本与「樱夜来信」手绘双尺寸图标子集 |
 | `scripts/` & `docs/protocol-compatibility.md` | 确定性 WebUI 构建脚本、真实 `.tgz` 发布校验脚本与四协议核对清单 |
 
 ### 本地验证命令
@@ -242,18 +245,15 @@ pnpm check:extension <本扩展目录>
 <summary>✨ 云纪的 Cortico 扩展家族（Unnori Suite）</summary>
 
 <!-- UNNORI-SUITE:START -->
-| 分类 | 扩展 | 扩展市场包名 | 简介 | 链接 |
-| :--- | :--- | :--- | :--- | :---: |
-| 陪伴 | 漂流瓶 (Bottle) | `cortico-world-bottle` | 和桌宠一起写信、捞信、回信与留小纸条的海边信箱 | [GitHub](https://github.com/Unnori/cortico-world-bottle-client) / [npm](https://www.npmjs.com/package/cortico-world-bottle) |
-| 游戏 | 跳舞的线 (Dancing Line) | `cortico-world-dancingline` | 可逆 Steam 注入与双语立绘气泡陪玩伴侣 | [GitHub](https://github.com/Unnori/cortico-world-dancingline) / [npm](https://www.npmjs.com/package/cortico-world-dancingline) |
-| 游戏 | Steam 伴侣 | `cortico-world-steam` | Steam 状态感知、战绩汇报与游戏陪伴工具集 | [GitHub](https://github.com/Unnori/cortico-world-steam) / [npm](https://www.npmjs.com/package/cortico-world-steam) |
-| 游戏 | PEAK 爬山伴侣 | `cortico-world-peak` | 深入 PEAK 游戏内协助攀爬与救援的桌宠 Mod（开发中） | 开发中 |
-| 通讯 | 微信 ClawBot | `cortico-world-wechat-claw` | 微信桌面端消息观察与对话桥接 | [GitHub](https://github.com/Unnori/cortico-world-wechat-claw) / [npm](https://www.npmjs.com/package/cortico-world-wechat-claw) |
-| 通讯 | 企业微信 WeCom | `cortico-world-wecom` | 企业微信应用双向消息与客服通道 | [GitHub](https://github.com/Unnori/cortico-world-wecom) / [npm](https://www.npmjs.com/package/cortico-world-wecom) |
-| 工具 | Office 办公 | `cortico-world-office` | 文档与应用协作陪伴边界扩展 | [GitHub](https://github.com/Unnori/cortico-world-office) / [npm](https://www.npmjs.com/package/cortico-world-office) |
-| 工具 | OpenCode Quota | `cortico-world-opencode-quota` | 用量与配额状态诊断面板 | [GitHub](https://github.com/Unnori/cortico-world-opencode-quota) / [npm](https://www.npmjs.com/package/cortico-world-opencode-quota) |
-| 模型 | Gemini Gateway | `cortico-provider-gemini-gateway` | 多姿势接入 Gemini 能力的轻量网关端点 | [GitHub](https://github.com/Unnori/cortico-provider-gemini-gateway) / [npm](https://www.npmjs.com/package/cortico-provider-gemini-gateway) |
-| 模型 | **OpenCode Provider** | `cortico-provider-opencode` | 面向 OpenCode 协议兼容的模型接入端 | **[已在此处]** |
+<p align="center">
+  <a href="https://readme.sqnori.com/suite?from=cortico-provider-opencode">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/suite?current=cortico-provider-opencode&amp;mode=dark" />
+      <img src="https://readme.sqnori.com/svg/suite?current=cortico-provider-opencode&amp;mode=light" alt="云纪的 Cortico 扩展家族（实时目录）" width="100%" />
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>云端实时热更新 — 点击上方卡片打开可点击的 GitHub / npm 传送门：<a href="https://readme.sqnori.com/suite?from=cortico-provider-opencode">readme.sqnori.com/suite</a></sub></p>
 <!-- UNNORI-SUITE:END -->
 
 </details>

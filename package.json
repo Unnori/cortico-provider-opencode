@@ -1,8 +1,8 @@
 {
   "name": "cortico-provider-opencode",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
-  "description": "OpenCode 的模型供应商：默认走 Go 订阅额度，支持 Responses、Chat、Messages 与 Gemini，内置价目与额度面板。",
+  "description": "OpenCode 的模型供应商：双轨支持 Go 订阅与按量付费，覆盖 Chat、Responses、Messages 与 Gemini 四协议，内置浏览器 OAuth、BYOK 路由、价目与额度面板。",
   "license": "MIT",
   "author": "云纪 & 云洄",
   "repository": {
@@ -37,11 +37,11 @@
     "locales": {
       "zh": {
         "displayName": "OpenCode",
-        "description": "OpenCode 的模型供应商：默认走 Go 订阅额度，支持 Responses、Chat、Messages 与 Gemini，内置价目与额度面板。"
+        "description": "OpenCode 的模型供应商：双轨支持 Go 订阅与按量付费，覆盖 Chat、Responses、Messages 与 Gemini 四协议，内置浏览器 OAuth、BYOK 路由、价目与额度面板。"
       },
       "en": {
         "displayName": "OpenCode",
-        "description": "The OpenCode provider: a Go subscription by default, over Responses, Chat, Messages or the Gemini API, with built-in prices and an allowance panel."
+        "description": "The OpenCode provider: dual-track Go subscription and pay-as-you-go billing over Chat, Responses, Messages or Gemini, with browser OAuth, BYOK routing, built-in prices and an allowance panel."
       }
     }
   },
@@ -55,7 +55,8 @@
     "README_en.md",
     "CHANGELOG.md",
     "ASSETS_LICENSE.md",
-    "LICENSE"
+    "LICENSE",
+    "assets/icons/nori"
   ],
   "scripts": {
     "build:webui": "node scripts/build-webui.mjs",

@@ -15,6 +15,7 @@ import { nullLogger } from 'cortico/core/util.ts';
 import { standardUsage, type GenerateOptions, type Generation, type GenerationError, type TokenMeters } from 'cortico/core/generation.ts';
 import type { Request, Response, StreamEvent } from 'cortico/protocol/open-responses/index.ts';
 import { createResponse } from 'cortico/protocol/open-responses/index.ts';
+import { ResponseProtocolError } from 'cortico/protocol/open-responses/stream.ts';
 import { OpenAIHttpClient } from 'cortico/providers/transport/chat.ts';
 import { ChatResponseAssembly, type ResponseAssembly } from 'cortico/providers/transport/response-assembly.ts';
 import { chatMeters } from 'cortico/providers/transport/response-meters.ts';
@@ -86,11 +87,12 @@ export function buildGeminiBody(request: Request, options: GenerateOptions, medi
     if (!parts.length) return;
     const last = contents[contents.length - 1];
     if (last && last.role === role) {
-      // Keep parallel responses together, then append any immediately following user text.
-      // A separate text-only user turn after tool responses can fail on Gemini 4 Argon.
+      // Keep parallel responses together, then append any immediately following user message
+      // (including multimodal text + inlineData turns). Separate user turns after tool responses
+      // can fail on Gemini 4 Argon, while pure-inlineData toolMedia stays in its post-response turn.
       const lastIsResponse = last.parts.some((part) => 'functionResponse' in part);
       const partsAreResponses = parts.every((part) => 'functionResponse' in part);
-      if (lastIsResponse ? partsAreResponses || parts.every((part) => 'text' in part) : !partsAreResponses) {
+      if (lastIsResponse ? partsAreResponses || parts.some((part) => 'text' in part) : !parts.some((part) => 'functionResponse' in part)) {
         last.parts.push(...parts);
         return;
       }
@@ -114,10 +116,14 @@ export function buildGeminiBody(request: Request, options: GenerateOptions, medi
     }
     if (message.role === 'assistant') {
       const parts = partsOf(message.content);
+      let callIndex = 0;
       for (const call of (message.tool_calls ?? []) as Shape[]) {
-        // Gemini 3+ rejects a replayed functionCall without a signature; the store replays the real one
-        // and falls back to the validator-skip value for calls it never saw (older history, a restart).
-        const signature = signatures?.replay(typeof call.id === 'string' ? call.id : undefined);
+        // Gemini 3+ attaches a thoughtSignature to the first functionCall in a model turn.
+        // Replay stored signatures whenever recorded, and fall back to the validator-skip sentinel
+        // only on the first call so parallel calls never mix a real signature with the skip value.
+        const callId = typeof call.id === 'string' ? call.id : undefined;
+        const signature = callIndex === 0 ? signatures?.replay(callId) : signatures?.get(callId);
+        callIndex += 1;
         parts.push({
           functionCall: { name: call.function?.name, args: parseArguments(call.function?.arguments) },
           ...(signature ? { thoughtSignature: signature } : {}),
@@ -186,6 +192,7 @@ const FINISH_REASONS: Readonly<Record<string, string>> = {
   MAX_TOKENS: 'length',
   SAFETY: 'content_filter',
   RECITATION: 'content_filter',
+  LANGUAGE: 'content_filter',
   BLOCKLIST: 'content_filter',
   PROHIBITED_CONTENT: 'content_filter',
   SPII: 'content_filter',
@@ -246,6 +253,8 @@ export class GeminiAssembly implements ResponseAssembly {
   private calls = 0;
   private finishReason: string | null = null;
   private failureMeters?: TokenMeters;
+  private hasVisibleOutput = false;
+  private responseId?: string;
 
   constructor(request: Request, private readonly signatures?: SignatureStore) {
     this.inner = new ChatResponseAssembly(request);
@@ -254,6 +263,7 @@ export class GeminiAssembly implements ResponseAssembly {
   feed(payload: unknown, emit: (event: StreamEvent) => void): void {
     const chunk = payload as Shape;
     if (!chunk || typeof chunk !== 'object') throw new Error('Invalid Gemini chunk');
+    if (typeof chunk.responseId === 'string') this.responseId = chunk.responseId;
     if (chunk.error) throw new StreamErrorEvent(JSON.stringify(chunk.error));
     if (chunk.promptFeedback?.blockReason) throw new StreamErrorEvent(`Gemini blocked prompt: ${chunk.promptFeedback.blockReason}`);
     const candidate = (chunk.candidates ?? [])[0] as Shape | undefined;
@@ -262,26 +272,17 @@ export class GeminiAssembly implements ResponseAssembly {
       if (usage) this.inner.feed({ usage, choices: [{ delta: {} }] }, emit);
       return;
     }
-    if (typeof candidate.finishReason === 'string') {
-      const reason = FINISH_REASONS[candidate.finishReason];
-      if (!reason) {
-        if (usage) this.failureMeters = chatMeters(usage);
-        const message = `Gemini generation ended with ${candidate.finishReason}`;
-        if (candidate.finishReason === 'MALFORMED_RESPONSE' || candidate.finishReason === 'MALFORMED_FUNCTION_CALL') {
-          // Leave the recovery decision to the provider, after metering the failed stream.
-          const id = typeof chunk.responseId === 'string' ? chunk.responseId : undefined;
-          throw new GeminiMalformedResponse(message, this.meters(), id);
-        }
-        throw new StreamErrorEvent(message);
-      }
-      this.finishReason = reason;
-    }
+    const rawFinish = typeof candidate.finishReason === 'string' ? candidate.finishReason : null;
+    const reason = rawFinish ? FINISH_REASONS[rawFinish] : undefined;
     const parts = (candidate.content?.parts ?? []) as Shape[];
     for (const part of parts) {
       if (typeof part.text === 'string' && part.text) {
+        if (part.thought !== true) this.hasVisibleOutput = true;
         this.inner.feed({ choices: [{ delta: part.thought === true ? { reasoning_content: part.text } : { content: part.text } }] }, emit);
       }
-      if (part.functionCall) {
+      // Do not emit unconfirmed functionCall parts on an abnormal/malformed terminal chunk.
+      if (part.functionCall && (!rawFinish || reason)) {
+        this.hasVisibleOutput = true;
         const index = this.calls++;
         const id = `call_${index}_${crypto.randomUUID().slice(0, 8)}`;
         // Remember the signature under the id the framework will keep, so the next request can replay it.
@@ -292,14 +293,39 @@ export class GeminiAssembly implements ResponseAssembly {
         }, emit);
       }
     }
+    if (rawFinish) {
+      if (!reason) {
+        if (usage) this.failureMeters = chatMeters(usage);
+        const message = `Gemini generation ended with ${rawFinish}`;
+        if (
+          rawFinish === 'MALFORMED_RESPONSE'
+          || rawFinish === 'MALFORMED_FUNCTION_CALL'
+          || (rawFinish === 'FINISH_REASON_UNSPECIFIED' && !this.hasVisibleOutput)
+        ) {
+          // Leave the recovery decision to the provider, after metering the failed stream.
+          throw new GeminiMalformedResponse(message, this.meters(), this.responseId);
+        }
+        throw new StreamErrorEvent(message);
+      }
+      if (reason === 'stop' && !this.hasVisibleOutput) {
+        if (usage) this.failureMeters = chatMeters(usage);
+        throw new GeminiMalformedResponse(
+          'Gemini generation ended with STOP without visible output or tool calls',
+          this.meters(),
+          this.responseId,
+        );
+      }
+      this.finishReason = reason;
+    }
     if (this.finishReason) {
       this.inner.feed({ ...(usage ? { usage } : {}), choices: [{ delta: {}, finish_reason: this.finishReason }] }, emit);
     }
   }
 
   finish(emit: (event: StreamEvent) => void): Response {
-    // The wrapper salvages partial text as incomplete; disconnection is not a normal stop.
-    if (!this.finishReason) throw new StreamErrorEvent('Gemini stream ended without finishReason');
+    // Throw ResponseProtocolError so response-http retries pre-commit drops during thinking, while
+    // the provider wrapper still salvages partial visible text as incomplete once committed.
+    if (!this.finishReason) throw new ResponseProtocolError('Gemini stream ended without finishReason');
     return this.inner.finish(emit);
   }
 
@@ -346,7 +372,7 @@ export class OpenCodeGemini extends OpenAIHttpClient {
   override respond(request: Request, options: GenerateOptions = {}): Promise<Generation> {
     const method = options.onEvent ? 'streamGenerateContent?alt=sse' : 'generateContent';
     const path = `/models/${encodeURIComponent(request.model ?? '')}:${method}`;
-    return this.requestPath.run(path, () => this.identity.run(options.sessionId, () => super.respond(request, options)));
+    return this.requestPath.run(path, () => this.identity.runAsync(options.sessionId, () => super.respond(request, options)));
   }
 
   protected override buildResponseBody(request: Request, options: GenerateOptions): Record<string, unknown> {
@@ -381,7 +407,7 @@ export class OpenCodeGemini extends OpenAIHttpClient {
   }
 
   protected override async onAuthError(): Promise<boolean> {
-    return this.identity.keyRefused();
+    return this.identity.authRefused();
   }
 
   protected headers(): Record<string, string> {

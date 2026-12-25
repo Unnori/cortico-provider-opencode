@@ -13,7 +13,7 @@
  */
 import { readFileSync, statSync } from 'node:fs';
 import type { ListedModel } from 'cortico/providers/base.ts';
-import { modelListUrl, parseGateway } from './address.ts';
+import { modelListUrl, parseCustomConnection, parseGateway } from './address.ts';
 import { identityHeaders } from './identity.ts';
 import { atomicWriteFileSync, auxiliarySignal, parseJsonText, readLimitedText } from './http.ts';
 import type { Billing } from './pricing.ts';
@@ -31,7 +31,9 @@ export interface CatalogOptions {
    * The key for the list request. The gateway filters this listing by account: without a key it
    * answers with the whole catalog, which offers models the account cannot call.
    */
-  apiKey?: () => string | undefined;
+  apiKey?: () => string | undefined | Promise<string | undefined>;
+  /** Extra workspace/auth headers (such as `x-org-id` on multi-workspace OAuth sessions). */
+  extraHeaders?: () => Record<string, string> | undefined | Promise<Record<string, string> | undefined>;
 }
 
 export interface Catalog {
@@ -39,6 +41,8 @@ export interface Catalog {
   /** Answers from what is already known; the editor calls this after a list has been fetched. */
   contextWindow(model: string): number | undefined;
   facts(model: string): ModelFacts | undefined;
+  /** ISO timestamp when live catalog facts were last fetched, or null when using bundled snapshot only. */
+  fetchedAt?(): string | null;
   /** Release per-instance tracking state when the provider stops. */
   stop?(): void;
 }
@@ -58,6 +62,8 @@ class GatewayHttpError extends Error {
 }
 
 export function modelsUrl(baseUrl: string, billing: Billing): string {
+  const custom = parseCustomConnection(baseUrl);
+  if (custom) return `${custom.consoleOrigin}/console/api/v1/models`;
   const gateway = parseGateway(baseUrl);
   return gateway ? modelListUrl(gateway, billing) : `${baseUrl.replace(/\/+$/, '')}/models`;
 }
@@ -85,12 +91,17 @@ function isRetryableOfflineError(error: unknown): boolean {
   return error instanceof TypeError;
 }
 
-async function gatewayRows(opts: CatalogOptions, key: string | undefined): Promise<Record<string, any>[]> {
+async function gatewayRows(
+  opts: CatalogOptions,
+  key: string | undefined,
+  extraHeaders?: Record<string, string>,
+): Promise<Record<string, any>[]> {
   const response = await fetch(modelsUrl(opts.baseUrl, opts.billing), {
     signal: auxiliarySignal(),
     redirect: 'error',
     headers: {
       Accept: 'application/json',
+      ...extraHeaders,
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
       ...identityHeaders(''),
     },
@@ -102,12 +113,36 @@ async function gatewayRows(opts: CatalogOptions, key: string | undefined): Promi
   const body = parseJsonText(
     await readLimitedText(response, MODEL_LIST_MAX_BYTES, 'OpenCode model list'),
     'OpenCode model list',
-  ) as { data?: unknown[] } | null;
-  const rows = Array.isArray(body?.data) ? body.data : [];
-  return rows.flatMap((row) => {
-    const id = row && typeof row === 'object' ? (row as { id?: unknown }).id : undefined;
-    return typeof id === 'string' && id ? [row as Record<string, any>] : [];
-  });
+  ) as Record<string, unknown> | null;
+  if (Array.isArray(body?.data)) {
+    return body.data.flatMap((row) => {
+      const id = row && typeof row === 'object' ? (row as { id?: unknown }).id : undefined;
+      return typeof id === 'string' && id ? [row as Record<string, any>] : [];
+    });
+  }
+  if (body && typeof body === 'object') {
+    const isByok = Boolean(parseCustomConnection(opts.baseUrl));
+    const entries = Object.entries(body).filter(
+      ([, section]) => Boolean(section) && typeof section === 'object' && Boolean((section as { models?: unknown }).models),
+    );
+    entries.sort(([a], [b]) => {
+      const rank = (k: string) => (isByok && k.startsWith('console-') ? 0 : k === 'opencode' ? 1 : k === 'opencode-go' ? 2 : 3);
+      return rank(a) - rank(b);
+    });
+    const seen = new Set<string>();
+    const out: Record<string, any>[] = [];
+    for (const [, section] of entries) {
+      const models = (section as { models?: Record<string, unknown> }).models;
+      if (!models || typeof models !== 'object') continue;
+      for (const [id, raw] of Object.entries(models)) {
+        if (!id || seen.has(id) || !raw || typeof raw !== 'object') continue;
+        seen.add(id);
+        out.push({ ...(raw as Record<string, any>), id });
+      }
+    }
+    return out;
+  }
+  return [];
 }
 
 /** The facts for the ids asked about: OpenCode's own section first, then any other that lists the id. */
@@ -175,6 +210,7 @@ export function knownFacts(baseUrl: string, billing: Billing, model: string): Mo
 }
 
 const shared = new Map<string, Record<string, ModelFacts>>();
+const sharedFetchedAt = new Map<string, string>();
 const diskSig = new Map<string, string>();
 const inFlightLists = new Map<string, Promise<ListedModel[]>>();
 
@@ -185,7 +221,9 @@ function load(file: string, scope: string): Record<string, ModelFacts> {
   // Model ids are external dictionary keys, including names such as `constructor` or `__proto__`.
   // A null prototype also makes later Object.assign cache merges ordinary data writes.
   const sig = fileSignature(file);
-  const fromDisk: Record<string, ModelFacts> = Object.assign(Object.create(null), sig ? readCache(file, scope)?.models : undefined);
+  const cached = sig ? readCache(file, scope) : null;
+  const fromDisk: Record<string, ModelFacts> = Object.assign(Object.create(null), cached?.models);
+  if (cached?.fetchedAt) setBounded(sharedFetchedAt, key, cached.fetchedAt);
   if (sig) setBounded(diskSig, key, sig);
   setBounded(shared, key, fromDisk);
   return fromDisk;
@@ -195,9 +233,10 @@ function syncFromDisk(file: string, scope: string, known: Record<string, ModelFa
   const key = `${file}|${scope}`;
   const sig = fileSignature(file);
   if (!sig || diskSig.get(key) === sig) return;
-  const fromDisk = readCache(file, scope)?.models;
+  const cached = readCache(file, scope);
   setBounded(diskSig, key, sig);
-  if (fromDisk) Object.assign(known, fromDisk);
+  if (cached?.fetchedAt) setBounded(sharedFetchedAt, key, cached.fetchedAt);
+  if (cached?.models) Object.assign(known, cached.models);
 }
 
 function toListedModel(id: string, facts: ModelFacts | undefined): ListedModel {
@@ -229,10 +268,10 @@ export function createCatalog(opts: CatalogOptions): Catalog {
   setBounded(byEndpoint, scope, known);
   let factsBackoffUntil = 0;
 
-  async function fetchLiveModels(key: string | undefined): Promise<ListedModel[]> {
+  async function fetchLiveModels(key: string | undefined, extraHeaders?: Record<string, string>): Promise<ListedModel[]> {
     let rows: Record<string, any>[];
     try {
-      rows = await gatewayRows(opts, key);
+      rows = await gatewayRows(opts, key, extraHeaders);
     } catch (error) {
       if (isRetryableOfflineError(error)) {
         syncFromDisk(opts.cacheFile, scope, known);
@@ -259,11 +298,13 @@ export function createCatalog(opts: CatalogOptions): Catalog {
       }
     }
     for (const row of rows) known[row.id] = { ...known[row.id], ...factsOf(row) };
+    const nowIso = new Date().toISOString();
+    setBounded(sharedFetchedAt, cacheKey, nowIso);
     if (Object.values(known).some((facts) => Object.keys(facts).length)) {
       try {
         atomicWriteFileSync(
           opts.cacheFile,
-          JSON.stringify({ fetchedAt: new Date().toISOString(), scope, models: known }, null, 2),
+          JSON.stringify({ fetchedAt: nowIso, scope, models: known }, null, 2),
         );
         const sig = fileSignature(opts.cacheFile);
         if (sig) setBounded(diskSig, cacheKey, sig);
@@ -276,11 +317,12 @@ export function createCatalog(opts: CatalogOptions): Catalog {
 
   return {
     async listModels(): Promise<ListedModel[]> {
-      const key = opts.apiKey?.();
-      const flightKey = `${cacheKey}|${key ?? ''}`;
+      const [key, extraHeaders] = await Promise.all([opts.apiKey?.(), opts.extraHeaders?.()]);
+      const orgTag = extraHeaders?.['x-org-id'] ?? '';
+      const flightKey = `${cacheKey}|${key ?? ''}|${orgTag}`;
       const active = inFlightLists.get(flightKey);
       if (active) return active;
-      const promise = fetchLiveModels(key).finally(() => {
+      const promise = fetchLiveModels(key, extraHeaders).finally(() => {
         if (inFlightLists.get(flightKey) === promise) inFlightLists.delete(flightKey);
       });
       inFlightLists.set(flightKey, promise);
@@ -290,6 +332,10 @@ export function createCatalog(opts: CatalogOptions): Catalog {
       syncFromDisk(opts.cacheFile, scope, known);
       const merged = knownFacts(opts.baseUrl, opts.billing, model);
       return known[model] ? { ...merged, ...known[model] } : merged;
+    },
+    fetchedAt() {
+      syncFromDisk(opts.cacheFile, scope, known);
+      return sharedFetchedAt.get(cacheKey) ?? null;
     },
     contextWindow(model: string): number | undefined {
       // The endpoint editor asks this right after a list was fetched, which may have happened after

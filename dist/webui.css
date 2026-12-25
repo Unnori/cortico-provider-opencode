@@ -1,9 +1,10 @@
 /*
- * Unnori Studio · OpenCode Provider 宿主页签轻融合样式
+ * Unnori Studio · OpenCode Provider ("Precision Dual-Track Coding Switchboard")
  *
- * 1. 壳层 100% 吃宿主主题变量（--sheet / --line / --line-2 / --ink / --ink-soft / --accent）。
- * 2. 仅状态胶囊、圆点与轻量标识使用 Unnori 5 色低饱和色板，随 `:root[data-color-mode="dark"]` 联动。
- * 3. 零宿主内部 DOM 结构耦合，所有类名以 `.un-opencode-*` 隔离。
+ * 1. Surface & typography inherit 100% from Cortico host tokens (--sheet / --sheet-2 / --line / --ink / --ink-soft / --accent).
+ * 2. Tinted accents use `color-mix(in oklab, ...)` (avoiding `in oklch` low-chroma magenta hue shifts) paired with Unnori 5-color semantic pills.
+ * 3. Accessible WAI-ARIA tabs & switches: tangible active rail indicator (never color-only), zero layout shift on selection,
+ *    `:focus-visible`, `@media (forced-colors: active)`, `@media (prefers-reduced-motion: reduce)`, and `tabular-nums`.
  */
 
 .un-opencode-root {
@@ -76,14 +77,28 @@
   --un-opencode-slate-border: #222136;
 }
 
+/* ── Switchboard & Ticket Containers ── */
+
+.un-opencode-board {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .un-opencode-ticket {
   background: var(--sheet, #fbfbfb);
   border: 1px solid var(--line, #e3e4e3);
-  border-radius: 10px;
-  padding: 12px 14px;
+  border-radius: 12px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+}
+
+.un-opencode-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .un-opencode-divider {
@@ -100,8 +115,27 @@
   gap: 8px 12px;
 }
 
+.un-opencode-inline-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.un-opencode-inline-icon {
+  color: var(--accent, #6d5ce8);
+}
+
+.un-opencode-section-label,
+.un-opencode-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-soft, #5c5c60);
+}
+
 .un-opencode-model-name {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink, #1b1a1e);
   word-break: break-word;
@@ -111,12 +145,603 @@
   margin: 0;
   font-size: 12px;
   color: var(--ink-soft, #5c5c60);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .un-opencode-tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* ── Scoped Buttons & Refresh Capsule Controls ── */
+
+.un-opencode-root .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-family: inherit;
+  line-height: 1.3;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+.un-opencode-root .btn > svg {
+  flex: none;
+  display: block;
+  pointer-events: none;
+}
+
+.un-opencode-root .btn:not(.primary):not(.danger) {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 92%, var(--ink, #1b1a1e) 5%);
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-root .btn:not(.primary):not(.danger):hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--accent, #6d5ce8) 46%, var(--line, #e3e4e3));
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 88%, var(--accent, #6d5ce8) 10%);
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-root .btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.un-opencode-root .btn:focus-visible {
+  outline: 2px solid var(--accent, #6d5ce8);
+  outline-offset: 2px;
+}
+
+.un-opencode-root .btn.un-opencode-refresh-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid color-mix(in oklab, var(--accent, #6d5ce8) 32%, var(--line, #e3e4e3));
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 91%, var(--accent, #6d5ce8) 6%);
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-root .btn.un-opencode-refresh-btn:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--accent, #6d5ce8) 58%, var(--line, #e3e4e3));
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 84%, var(--accent, #6d5ce8) 13%);
+}
+
+.un-opencode-root .btn.un-opencode-refresh-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.un-opencode-refresh-icon {
+  color: var(--accent, #6d5ce8);
+  transition: transform 0.2s ease;
+}
+
+.un-opencode-root .btn.un-opencode-refresh-btn:hover:not(:disabled) .un-opencode-refresh-icon {
+  transform: rotate(35deg);
+}
+
+.un-opencode-root .btn.un-opencode-refresh-btn[data-loading="true"] .un-opencode-refresh-icon {
+  animation: un-opencode-spin 0.9s linear infinite;
+}
+
+@keyframes un-opencode-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.un-opencode-unit-note {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-soft, #5c5c60);
+}
+
+/* ── 1. Prominent 3-Mode Connection Tabs (`Go 订阅` | `按量付费` | `自定义`) ── */
+
+.un-opencode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.un-opencode-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 13px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 92%, var(--ink, #1b1a1e) 2%);
+  color: var(--ink, #1b1a1e);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.un-opencode-tab:hover {
+  border-color: color-mix(in oklab, var(--accent, #6d5ce8) 42%, var(--line, #e3e4e3));
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 95%, var(--accent, #6d5ce8) 5%);
+}
+
+/* Modern Web Guidance (`tabs`): draw the selected indicator via border-block-end so forced-colors preserves it */
+.un-opencode-tab::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 0;
+  border-block-end: 3px solid transparent;
+  transition: border-color 0.16s ease;
+}
+
+.un-opencode-tab[aria-selected="true"] {
+  border-color: color-mix(in oklab, var(--accent, #6d5ce8) 62%, var(--line, #e3e4e3));
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 90%, var(--accent, #6d5ce8) 10%);
+  box-shadow: 0 2px 10px color-mix(in oklab, var(--accent, #6d5ce8) 12%, transparent);
+}
+
+.un-opencode-tab[aria-selected="true"]::after {
+  border-block-end-color: var(--accent, #6d5ce8);
+}
+
+.un-opencode-tab[data-tone="mint"][aria-selected="true"]::after {
+  border-block-end-color: var(--un-opencode-mint-dot);
+}
+
+.un-opencode-tab[data-tone="sky"][aria-selected="true"]::after {
+  border-block-end-color: var(--un-opencode-sky-dot);
+}
+
+.un-opencode-tab[data-tone="lavender"][aria-selected="true"]::after {
+  border-block-end-color: var(--un-opencode-lavender-dot);
+}
+
+.un-opencode-tab:focus-visible {
+  outline: 2px solid var(--accent, #6d5ce8);
+  outline-offset: 2px;
+}
+
+.un-opencode-tab-top {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.un-opencode-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--accent, #6d5ce8) 12%, var(--sheet, #ffffff));
+  color: var(--accent, #6d5ce8);
+  flex-shrink: 0;
+}
+
+.un-opencode-tab[data-tone="mint"] .un-opencode-tab-icon {
+  background: var(--un-opencode-mint-fill);
+  color: var(--un-opencode-mint-text);
+}
+
+.un-opencode-tab[data-tone="sky"] .un-opencode-tab-icon {
+  background: var(--un-opencode-sky-fill);
+  color: var(--un-opencode-sky-text);
+}
+
+.un-opencode-tab[data-tone="lavender"] .un-opencode-tab-icon {
+  background: var(--un-opencode-lavender-fill);
+  color: var(--un-opencode-lavender-text);
+}
+
+.un-opencode-custom-url-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in oklab, var(--accent, #6d5ce8) 38%, var(--line, #e3e4e3));
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 93%, var(--accent, #6d5ce8) 7%);
+}
+
+.un-opencode-tab-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink, #1b1a1e);
+  margin-right: auto;
+}
+
+.un-opencode-tab-sub {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft, #5c5c60);
+}
+
+/* ── 2. Live Wire-Route Telemetry Strip ── */
+
+.un-opencode-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 94%, var(--ink, #1b1a1e) 4%);
+}
+
+.un-opencode-route-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.un-opencode-route-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft, #5c5c60);
+}
+
+.un-opencode-route-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--ink, #1b1a1e);
+  word-break: break-all;
+}
+
+/* ── 3. 4-Protocol Selector Cards ── */
+
+.un-opencode-proto-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.un-opencode-proto-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: var(--sheet, #fbfbfb);
+  color: var(--ink, #1b1a1e);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.un-opencode-proto-card:hover {
+  border-color: color-mix(in oklab, var(--accent, #6d5ce8) 45%, var(--line, #e3e4e3));
+}
+
+.un-opencode-proto-card[data-active="true"] {
+  border-color: var(--accent, #6d5ce8);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 91%, var(--accent, #6d5ce8) 9%);
+  box-shadow: inset 3px 0 0 var(--accent, #6d5ce8);
+}
+
+.un-opencode-proto-card:focus-visible {
+  outline: 2px solid var(--accent, #6d5ce8);
+  outline-offset: 2px;
+}
+
+.un-opencode-proto-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-proto-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--accent, #6d5ce8);
+}
+
+.un-opencode-proto-hint {
+  font-size: 11.5px;
+  color: var(--ink-soft, #5c5c60);
+}
+
+/* ── 4. Segmented Controls & Go Plan Bar ── */
+
+.un-opencode-goplan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-2, #d0d2d0);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 96%, var(--un-opencode-mint-dot) 4%);
+}
+
+.un-opencode-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 92%, var(--ink, #1b1a1e) 5%);
+}
+
+.un-opencode-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-soft, #5c5c60);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.un-opencode-seg-btn:hover {
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-seg-btn[data-active="true"] {
+  background: var(--sheet, #ffffff);
+  color: var(--ink, #1b1a1e);
+  border-color: var(--line, #e3e4e3);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--ink, #1b1a1e) 10%, transparent);
+}
+
+.un-opencode-seg-btn:focus-visible {
+  outline: 2px solid var(--accent, #6d5ce8);
+  outline-offset: 1px;
+}
+
+/* ── 5. Auth Box (API Key & Browser OAuth 2.0 + PKCE) ── */
+
+.un-opencode-auth-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: var(--sheet, #fbfbfb);
+  gap: 10px;
+}
+
+.un-opencode-auth-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.un-opencode-oauth-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-device-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px dashed var(--un-opencode-amber-border);
+  background: var(--un-opencode-amber-fill);
+  color: var(--un-opencode-amber-text);
+}
+
+.un-opencode-device-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--sheet, #ffffff) 75%, transparent);
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-ws-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--un-opencode-mint-border);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 90%, var(--un-opencode-mint-fill) 10%);
+}
+
+.un-opencode-ws-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-ws-select {
+  flex: 1 1 200px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: var(--sheet, #fbfbfb);
+  color: var(--ink, #1b1a1e);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+.un-opencode-ext-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.un-opencode-callout {
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid var(--un-opencode-lavender-border);
+  background: var(--un-opencode-lavender-fill);
+  color: var(--un-opencode-lavender-text);
+}
+
+.un-opencode-callout[data-tone="amber"] {
+  border-color: var(--un-opencode-amber-border);
+  background: var(--un-opencode-amber-fill);
+  color: var(--un-opencode-amber-text);
+}
+
+.un-opencode-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.un-opencode-inline-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.un-opencode-inline-input > input {
+  flex: 1 1 220px;
+}
+
+.un-opencode-verify-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-2, #d0d2d0);
+}
+
+.un-opencode-ws-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--un-opencode-mint-border);
+  background: var(--un-opencode-mint-fill);
+  color: var(--un-opencode-mint-text);
+}
+
+/* ── 6. Disclosure Drawers (`<details class="un-opencode-fold">`) ── */
+
+.un-opencode-fold {
+  border: 1px solid var(--line, #e3e4e3);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 96%, var(--ink, #1b1a1e) 2%);
+}
+
+.un-opencode-fold-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-fold-summary::-webkit-details-marker {
+  display: none;
+}
+
+.un-opencode-fold-summary:focus-visible {
+  outline: 2px solid var(--accent, #6d5ce8);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+
+.un-opencode-caret {
+  width: 6px;
+  height: 6px;
+  border-right: 1.8px solid var(--ink-soft, #5c5c60);
+  border-bottom: 1.8px solid var(--ink-soft, #5c5c60);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+  margin-left: 2px;
+}
+
+.un-opencode-fold[open] > .un-opencode-fold-summary > .un-opencode-caret {
+  transform: rotate(45deg);
+}
+
+.un-opencode-fold-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+
+.un-opencode-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 12px 12px;
+}
+
+.un-opencode-url-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.un-opencode-url-toolbar > .un-opencode-desc {
+  flex: 1 1 260px;
+}
+
+.un-opencode-keys-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-2, #d0d2d0);
+}
+
+.un-opencode-stack-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.un-opencode-host-model-adv {
+  margin-top: 8px;
+}
+
+.un-opencode-model-adv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 10px 14px;
+}
+
+/* ── Semantic Status Pills ── */
 
 .un-opencode-pill {
   display: inline-flex;
@@ -124,12 +749,13 @@
   gap: 6px;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1.4;
   border: 1px solid var(--un-opencode-slate-border);
   background: var(--un-opencode-slate-fill);
   color: var(--un-opencode-slate-text);
+  white-space: nowrap;
 }
 
 .un-opencode-pill::before {
@@ -176,17 +802,133 @@
 }
 .un-opencode-pill[data-tone="amber"]::before { background: var(--un-opencode-amber-dot); }
 
-.un-opencode-bars {
+/* ── Allowance Windows Grid & Dual-Layer Meters ── */
+
+.un-opencode-model-strip {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 94%, var(--ink, #1b1a1e) 4%);
+  font-size: 12px;
+  color: var(--ink-soft, #5c5c60);
+}
+
+.un-opencode-windows-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.un-opencode-window-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 96%, var(--ink, #1b1a1e) 2%);
 }
+
+.un-opencode-window-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.un-opencode-window-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-window-pct {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-meter-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 84%, var(--ink, #1b1a1e) 16%);
+  overflow: hidden;
+}
+
+.un-opencode-meter-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--un-opencode-mint-dot);
+  transition: width 0.22s ease;
+}
+
+.un-opencode-window-card[data-tone="amber"] .un-opencode-meter-fill {
+  background: var(--un-opencode-amber-dot);
+}
+
+.un-opencode-window-card[data-tone="sakura"] .un-opencode-meter-fill {
+  background: var(--un-opencode-sakura-dot);
+}
+
+.un-opencode-meter-est {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: color-mix(in oklab, var(--accent, #6d5ce8) 65%, transparent);
+  transition: left 0.22s ease, width 0.22s ease;
+}
+
+.un-opencode-window-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 11.5px;
+  color: var(--ink-soft, #5c5c60);
+}
+
+.un-opencode-window-delta {
+  font-weight: 600;
+  color: var(--accent, #6d5ce8);
+}
+
+.un-opencode-allowance-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-2, #d0d2d0);
+}
+
+.un-opencode-allowance-foot-left {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.un-opencode-allowance-meta {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-soft, #5c5c60);
+}
+
+/* ── Model Input Switches & Rate Ledger ── */
 
 .un-opencode-switches {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
+  gap: 8px 12px;
 }
 
 .un-opencode-switch-item {
@@ -202,6 +944,12 @@
   color: var(--ink, #1b1a1e);
   cursor: pointer;
   user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.un-opencode-switch-item[data-checked="true"] {
+  border-color: color-mix(in oklab, var(--accent, #6d5ce8) 45%, var(--line, #e3e4e3));
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 93%, var(--accent, #6d5ce8) 7%);
 }
 
 .un-opencode-switch-item[data-disabled="true"] {
@@ -233,7 +981,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--sheet, #ffffff);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink, #1b1a1e) 22%, transparent);
+  box-shadow: 0 1px 3px color-mix(in oklab, var(--ink, #1b1a1e) 22%, transparent);
   transition: transform 0.18s ease;
 }
 
@@ -265,36 +1013,95 @@
   padding-top: 4px;
 }
 
-.un-opencode-rate-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: 12px 16px;
-}
-
-.un-opencode-details {
+.un-opencode-quotes-wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
-.un-opencode-details summary {
-  cursor: pointer;
-  font-size: 12.5px;
+.un-opencode-quote-basis {
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-soft, #5c5c60);
 }
 
+.un-opencode-quote-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: 8px 10px;
+}
+
+.un-opencode-quote-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #e3e4e3);
+  background: color-mix(in oklab, var(--sheet, #fbfbfb) 95%, var(--ink, #1b1a1e) 3%);
+}
+
+.un-opencode-quote-label {
+  font-size: 11.5px;
+  color: var(--ink-soft, #5c5c60);
+}
+
+.un-opencode-quote-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-opencode-rate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 10px 14px;
+}
+
 .un-opencode-code-list {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   color: var(--ink-soft, #5c5c60);
   word-break: break-word;
 }
 
-@container (max-width: 520px) {
-  .un-opencode-rate-grid {
+/* ── Container Queries, Forced Colors & Reduced Motion ── */
+
+@container (max-width: 620px) {
+  .un-opencode-tabs {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: inline proximity;
+    scrollbar-width: thin;
+  }
+  .un-opencode-tab {
+    flex: 0 0 min(82%, 15rem);
+    scroll-snap-align: start;
+  }
+  .un-opencode-proto-grid,
+  .un-opencode-windows-grid,
+  .un-opencode-rate-grid,
+  .un-opencode-quote-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (forced-colors: active) {
+  .un-opencode-tab[aria-selected="true"],
+  .un-opencode-proto-card[data-active="true"],
+  .un-opencode-seg-btn[data-active="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .un-opencode-tab[aria-selected="true"]::after {
+    border-block-end-color: Highlight;
+  }
+  .un-opencode-meter-fill {
+    background: Highlight;
+  }
+  .un-opencode-root .btn.un-opencode-refresh-btn {
+    border-color: ButtonBorder;
   }
 }
 
@@ -308,14 +1115,20 @@
 }
 
 /*
- * I6 Override (host multimodal switch takeover — user-approved):
- * Cortico's endpoint editor (`detail.ts` syncSpec) does not refresh its built-in "Accept images"
- * checkbox when a custom panel updates `entry.multimodal`, nor does it offer a declarative option
- * to hide that duplicate control. Once this panel renders its unified input switches, hide only
- * the host's duplicate `.connection-toggle` inside the same `.connection-flow`. Other providers
- * and any unmounted/failed custom panel keep the host switch intact.
+ * Progressive Host Integration & I6 Override (host multimodal switch takeover — user-approved):
+ * 1. Hide `#connection-endpoint` outer step shell ONLY while its fields are actively adopted inside `connectionPanel`.
+ * 2. Hide duplicate host "Accept images" switch inside `#connection-model` once unified input switches are rendered.
  */
+.connection-step[data-un-opencode-adopted="true"] {
+  display: none;
+}
+
 .connection-flow:has(.un-opencode-switches > .un-opencode-switch-item)
-  > .connection-step > .connection-section > .foldbody > .connection-toggle {
+  > .connection-step > .connection-section > .foldbody
+  > :is(
+    .connection-toggle,
+    .fieldrow:has(> select > option[value="true"]:first-child + option[value="false"]:last-child),
+    .connection-field:has(> .fieldrow > select > option[value="true"]:first-child + option[value="false"]:last-child)
+  ) {
   display: none;
 }

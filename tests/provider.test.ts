@@ -71,9 +71,9 @@ describe('OpenCode provider', () => {
     expect(dryMountProvider(OPENCODE, { scratchDir }).failures).toEqual([]);
   });
 
-  it('declares the three dialects it speaks and the one account it needs', () => {
+  it('declares the four dialects it speaks and its OAuth + API-key auth modes', () => {
     expect(OPENCODE.describe?.protocols).toEqual(['openai-responses', 'openai-chat', 'anthropic-messages', 'gemini']);
-    expect(OPENCODE.describe?.auth).toEqual(['api-key']);
+    expect(OPENCODE.describe?.auth).toEqual(['oauth', 'api-key']);
     expect(OPENCODE.describe?.local).toBe(false);
   });
 
@@ -515,9 +515,9 @@ describe('allowance panel', () => {
     save: () => {},
   });
 
-  it('lists the four connection blocks around its own section', () => {
+  it('lists the connection switchboard and host blocks without duplicate endpoint section', () => {
     const panels = opencodeWebUi(webUiHost([entry()], {})).panels ?? [];
-    expect(panels.map((panel) => panel.id)).toEqual(['endpoint', 'model', ALLOWANCE_PANEL, 'model-settings', 'protocol']);
+    expect(panels.map((panel) => panel.id)).toEqual(['connection', 'model', ALLOWANCE_PANEL, 'model-settings', 'protocol']);
     expect(opencodeWebUi(webUiHost([entry()], {})).config).toEqual([]);
   });
 

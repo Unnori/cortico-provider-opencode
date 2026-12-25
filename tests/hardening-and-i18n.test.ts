@@ -273,10 +273,14 @@ describe('i18n parity, external user AI overrides and WebUI decoupling', () => {
     const css = readFileSync(new URL('../src/webui/style.css', import.meta.url), 'utf8');
     expect(css).toContain('I6 Override');
     expect(css).toContain('.connection-flow:has(.un-opencode-switches > .un-opencode-switch-item)');
+    expect(css).toContain('.connection-toggle');
+    expect(css).toContain('option[value="true"]:first-child + option[value="false"]:last-child');
     expect(css).toContain('.un-opencode-root');
     expect(css).toContain('.un-opencode-switch-input:checked');
     expect(css).toContain(':root[data-color-mode="dark"]');
     expect(css).toContain('tabular-nums');
     expect(css).toContain('prefers-reduced-motion');
+    expect(css).toContain('.un-opencode-root .btn.un-opencode-refresh-btn');
+    expect(css).toContain('.un-opencode-allowance-foot');
   });
 });

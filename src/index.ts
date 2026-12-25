@@ -13,8 +13,27 @@ import { dirname, join } from 'node:path';
 import type { ProviderModule, ProviderInstance } from 'cortico/providers/base.ts';
 import type { ConfigGroup, LLMProviderEntry, ReasoningTier } from 'cortico/core/types.ts';
 import type { Language } from 'cortico/core/language.ts';
-import { baseUrlOf, parseGateway, PROTOCOLS, type Protocol } from './address.ts';
-import { BILLING_OPTIONS, billingOf, DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, keyNamesOf, optionsOf, protocolOf } from './options.ts';
+import { consoleBaseUrlOf, parseGateway, PROTOCOLS, resolvedBaseUrlOf, type Protocol } from './address.ts';
+import {
+  ACCESS_MODES,
+  accessModeOf,
+  AUTH_MODES,
+  authModeOf,
+  BILLING_OPTIONS,
+  billingOf,
+  DEFAULT_MAX_TOKENS,
+  DEFAULT_TEMPERATURE,
+  keyNamesOf,
+  OAUTH_PROFILE_PATTERN,
+  optionsOf,
+  protocolOf,
+} from './options.ts';
+import {
+  endpointApiKey,
+  maskApiKeyHint,
+  STORED_KEY_SENTINEL,
+} from './api-key.ts';
+import { endpointOAuth, inspectConsoleCredential, localOAuthStatus } from './oauth.ts';
 import { createKeyCursor } from './rotation.ts';
 import { guardedMedia } from './images.ts';
 import { supportsAttachment } from './attachments.ts';
@@ -30,7 +49,20 @@ import { opencodeText, type OpenCodeText } from './strings.ts';
 import { opencodeWebUi } from './webui/server.ts';
 
 export type { Protocol };
-export { BILLING_OPTIONS, DEFAULT_BILLING, billingOf, protocolOf, type OpenCodeOptions } from './options.ts';
+export {
+  ACCESS_MODES,
+  accessModeOf,
+  AUTH_MODES,
+  authModeOf,
+  BILLING_OPTIONS,
+  DEFAULT_AUTH_MODE,
+  DEFAULT_BILLING,
+  billingOf,
+  protocolOf,
+  type AccessMode,
+  type AuthMode,
+  type OpenCodeOptions,
+} from './options.ts';
 export { isOpenCodeContextOverflow } from './native.ts';
 
 const GO_PLANS = ['go', 'go-plus', 'go-teams'] as const;
@@ -47,7 +79,7 @@ function optionsGroup(name: string, language: Language): ConfigGroup {
       properties: {
         [`providers.${name}.options.protocol`]: { type: 'string', enum: [...PROTOCOLS], title: t.protocol, description: t.protocolHint },
         [`providers.${name}.options.billing`]: { type: 'string', enum: [...BILLING_OPTIONS], title: t.billing, description: t.billingHint },
-        [`providers.${name}.options.goPlan`]: { type: 'string', enum: [...GO_PLANS], title: t.goPlan, description: t.goPlanHint },
+        [`providers.${name}.options.authMode`]: { type: 'string', enum: [...AUTH_MODES], title: t.authMode, description: t.authModeHint },
         [`providers.${name}.options.attachments`]: { type: 'string', enum: [...ATTACHMENT_MODES], title: t.attachments, description: t.attachmentsHint },
         [`providers.${name}.options.keys`]: { type: 'string', title: t.keys, description: t.keysHint },
       },
@@ -63,7 +95,9 @@ function optionsGroup(name: string, language: Language): ConfigGroup {
  */
 function normalize(entry: LLMProviderEntry): LLMProviderEntry {
   const options: Record<string, unknown> = { ...entry.options };
-  for (const key of ['protocol', 'billing']) if (options[key] === '') delete options[key];
+  for (const key of ['protocol', 'billing', 'authMode', 'accessMode', 'oauthProfile', 'customBaseUrl']) {
+    if (options[key] === '') delete options[key];
+  }
   const spec = entry.spec;
   if (spec === undefined) return { ...entry, options };
   const model = (spec as { model?: unknown }).model;
@@ -98,7 +132,7 @@ export const OPENCODE = {
   id: 'opencode',
   title: 'OpenCode',
   description: opencodeText('zh').description,
-  describe: { protocols: ['openai-responses', 'openai-chat', 'anthropic-messages', 'gemini'], auth: ['api-key'], local: false, input: ['text', 'image', 'audio', 'video'] },
+  describe: { protocols: ['openai-responses', 'openai-chat', 'anthropic-messages', 'gemini'], auth: ['oauth', 'api-key'], local: false, input: ['text', 'image', 'audio', 'video'] },
   defaultBaseUrl: 'https://opencode.ai/inference/go/openai/v1',
   baseUrlSuggestions: [
     'https://opencode.ai/inference/go/openai/v1',
@@ -117,8 +151,33 @@ export const OPENCODE = {
     const t = opencodeText(language);
     if (entry.baseUrl && plainRemote(entry.baseUrl)) throw new Error(t.plainHttp);
     const opts = optionsOf(entry);
-    const { protocol, billing, mirrorGoSpend, attachments, goPlan } = opts;
+    const {
+      protocol,
+      billing,
+      authMode,
+      accessMode,
+      customBaseUrl,
+      apiKeyConfigured,
+      oauthProfile,
+      mirrorGoSpend,
+      attachments,
+      goPlan,
+    } = opts;
     if (protocol !== undefined && !PROTOCOLS.includes(protocol)) throw new Error(t.badProtocol(PROTOCOLS.join(' / ')));
+    if (accessMode !== undefined && !ACCESS_MODES.includes(accessMode)) {
+      throw new Error(t.badAccessMode(ACCESS_MODES.join(' / ')));
+    }
+    if (customBaseUrl !== undefined) {
+      if (typeof customBaseUrl !== 'string') throw new Error('Invalid customBaseUrl');
+      if (customBaseUrl.trim() && plainRemote(customBaseUrl.trim())) throw new Error(t.plainHttp);
+    }
+    if (apiKeyConfigured !== undefined && typeof apiKeyConfigured !== 'boolean') {
+      throw new Error(t.booleanRequired('apiKeyConfigured'));
+    }
+    if (authMode !== undefined && !AUTH_MODES.includes(authMode)) throw new Error(t.badAuthMode(AUTH_MODES.join(' / ')));
+    if (oauthProfile !== undefined && (typeof oauthProfile !== 'string' || !OAUTH_PROFILE_PATTERN.test(oauthProfile))) {
+      throw new Error(t.badOauthProfile);
+    }
     if (mirrorGoSpend !== undefined && typeof mirrorGoSpend !== 'boolean') throw new Error(t.booleanRequired('mirrorGoSpend'));
     if (attachments !== undefined && !(ATTACHMENT_MODES as readonly string[]).includes(attachments)) {
       throw new Error(t.badAttachments(ATTACHMENT_MODES.join(' / ')));
@@ -130,6 +189,15 @@ export const OPENCODE = {
       if (opts[key] !== undefined && typeof opts[key] !== 'boolean') throw new Error(t.booleanRequired(key));
     }
     if (billing !== undefined && !BILLING_OPTIONS.includes(billing)) throw new Error(t.badBilling(BILLING_OPTIONS.join(' / ')));
+  },
+  availability: (name: string, entry: LLMProviderEntry, language: Language) => {
+    if (authModeOf(entry) !== 'oauth') return { ready: true };
+    const t = opencodeText(language);
+    if (name.toLowerCase() === 'draft') return { ready: false, reason: t.notSaved };
+    if (!consoleBaseUrlOf(entry.baseUrl)) return { ready: false, reason: t.oauthNotConsole };
+    const status = localOAuthStatus(name, entry);
+    if (!status?.signedIn) return { ready: false, reason: t.oauthNotSignedIn };
+    return { ready: true };
   },
   accepts: (entry: LLMProviderEntry, spec, mime: string) => supportsAttachment({
     facts: knownFacts(entry.baseUrl, billingOf(entry), spec.model), protocol: protocolOf(entry),
@@ -166,24 +234,43 @@ export const OPENCODE = {
     const gateway = parseGateway(entry.baseUrl);
     const billing = billingOf(entry);
     const protocol = protocolOf(entry);
+    const targetBaseUrl = resolvedBaseUrlOf(entry.baseUrl, billing, protocol);
     const ledger = new SpendLedger();
     const session = newSession();
     const currentEntry = () => host.currentEntry?.() ?? entry;
-    // The names are read from the saved entry, the values through `host.secret`, so an operator can add
-    // a second key without this instance being rebuilt.
-    const cursor = createKeyCursor({ names: keyNamesOf(entry), read: (keyName) => host.secret(keyName) });
+    const oauth = endpointOAuth(host.stateDir, entry);
+    const apiKeyVault = endpointApiKey(host.stateDir, entry);
+    const isOAuth = () => authModeOf(currentEntry()) === 'oauth';
+    // Panel-saved private vault key takes priority, falling back seamlessly to `.env` `entry.secret`
+    // and `options.keys` rotation.
+    const cursor = createKeyCursor({
+      names: () => [STORED_KEY_SENTINEL, ...keyNamesOf(currentEntry())],
+      read: (keyName) => (keyName === STORED_KEY_SENTINEL ? apiKeyVault.read() ?? '' : host.secret(keyName)),
+    });
+    const resolveBearer = async (): Promise<string | undefined> =>
+      isOAuth() ? oauth.tokenFor(targetBaseUrl) : cursor.current()?.value;
+    const resolveExtraHeaders = (): Record<string, string> | undefined =>
+      isOAuth() ? oauth.extraHeadersFor(targetBaseUrl) : undefined;
     const catalog = createCatalog({
       baseUrl: entry.baseUrl,
       billing,
       cacheFile: join(host.stateDir, 'models.json'),
-      // Read per request: the gateway filters its listing by account, and a key saved after this
-      // instance was built must still narrow the list.
-      apiKey: () => cursor.current()?.value,
+      // Read per request: the gateway filters its listing by account, and a key or OAuth session saved
+      // after this instance was built must still narrow the list.
+      apiKey: resolveBearer,
+      extraHeaders: resolveExtraHeaders,
     });
     const provider = new OpenCodeProvider({
-      baseUrl: gateway ? baseUrlOf(gateway, billing, protocol) : entry.baseUrl,
+      baseUrl: targetBaseUrl,
       protocol,
       keyCursor: cursor,
+      oauth: {
+        active: isOAuth,
+        currentToken: () => oauth.currentTokenFor(targetBaseUrl),
+        orgId: () => oauth.orgIdFor(targetBaseUrl),
+        token: () => oauth.tokenFor(targetBaseUrl),
+        refreshOnAuthError: (attempted) => oauth.refreshOnAuthError(targetBaseUrl, attempted),
+      },
       log: host.log,
       media: guardedMedia({
         enabled: () => currentEntry().multimodal === true,
@@ -202,19 +289,51 @@ export const OPENCODE = {
       keepThinking: host.keepThinking,
       ledger,
     });
+    const apiKeyStatus = (): { configured: boolean; source: 'stored' | 'env' | 'none'; hint?: string } => {
+      const stored = apiKeyVault.info();
+      if (stored.configured) {
+        return { configured: true, source: 'stored', ...(stored.hint ? { hint: stored.hint } : {}) };
+      }
+      for (const envName of keyNamesOf(currentEntry())) {
+        const val = host.secret(envName);
+        if (val) {
+          return { configured: true, source: 'env', hint: maskApiKeyHint(val) };
+        }
+      }
+      return { configured: false, source: 'none' };
+    };
     const control: UsageControl = {
-      hasKey: () => cursor.current() !== null,
+      apiKeyVault,
+      apiKeyStatus,
+      oauth,
+      hasKey: () => (isOAuth() ? Boolean(oauth.currentTokenFor(targetBaseUrl)) : cursor.current() !== null),
       read: async () => {
-        // The key is read again here: the operator may have saved it after this instance was built,
-        // and allowance belongs to the account the current key pays with.
-        const key = cursor.current()?.value;
-        const usage = await readUsage(gateway!, key, session);
+        const key = await resolveBearer();
+        const usage = await readUsage(gateway!, key, session, undefined, resolveExtraHeaders());
         ledger.clear();
         return usage;
       },
+      inspectWorkspace: async () => {
+        const consoleBase = consoleBaseUrlOf(currentEntry().baseUrl);
+        if (!consoleBase) return null;
+        if (isOAuth()) {
+          const st = await oauth.refreshWorkspace();
+          return st.workspace ?? null;
+        }
+        const key = await resolveBearer();
+        if (!key) return null;
+        return inspectConsoleCredential(consoleBase, key);
+      },
       facts: (model: string) => catalog.facts(model),
+      catalogFetchedAt: () => catalog.fetchedAt?.() ?? null,
+      refreshCatalog: async () => {
+        const listed = await catalog.listModels();
+        return listed.length;
+      },
+      detectedGoPlan: () => ledger.detectedPlan(),
       spend: () => ledger.snapshot(),
-      advance: (window: UsageWindow) => advancePercent(ledger.snapshot(), window, optionsOf(currentEntry()).goPlan),
+      advance: (window: UsageWindow) =>
+        advancePercent(ledger.snapshot(), window, ledger.detectedPlan() ?? optionsOf(currentEntry()).goPlan),
     };
     // Declare `handlesRefusedAttachments: true` (supported on Cortico >= 0.2.15) so ProviderRegistry.bind
     // does not wrap an outer AttachmentFallback that ignores this provider's latest-batch attachmentWindow.
@@ -228,6 +347,7 @@ export const OPENCODE = {
       stop: async () => {
         ledger.clear();
         catalog.stop?.();
+        oauth.stopPending();
       },
     };
     return instance;

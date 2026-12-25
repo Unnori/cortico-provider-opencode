@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.0
+
+升级三页签接入控制台（Go 订阅／按量付费／自定义）、OpenCode Console 多工作区浏览器 OAuth 登录与面板私有密钥托管，默认折叠模型高级生成参数并将计价改为官方目录只读展示（自定义覆盖收进高级设置），同时根治 Gemini 协议下 `Gemini 4 Argon` 概率无响应问题。
+
+### 三页签连接台、多工作区 OAuth 与官方只读计价
+
+- 新增「接入方式与认证」三页签控制台：**Go 订阅**、**按量付费** 与 **自定义**（手动 API 地址输入，原生兼容 BYOK `/inference/custom/<connection_id>` 与企业网关反代，并在自定义模式下仅保留 API Key 鉴权）；移除下方重复的宿主连接卡片，改由面板 `0o600` 私有密钥库独立托管 API Key（兼容 `.env` 多密钥轮转与一键连接测试），Go 订阅档位由服务端与响应 `billing_source` 自动识别。
+- 对齐 OpenCode 官方多工作区浏览器 OAuth 协议（`/console/auth/device/code` `supports_org_scope: true` + `x-org-id` 请求头 + `/api/user` & `/api/orgs` & `/api/v2/config` 核验），解决多工作区账号 OAuth 登录后工作区核验 401 报错问题，支持令牌自动刷新、SSO 提示与云端撤权。
+- 模型选择区块兼容新版宿主 DOM，默认折叠温度、最大输出与上下文窗口等高级生成参数；「模型输入与计价」面板自动同步并只读展示官方目录费率，自定义费率与完整 JSON 规则统一收纳至折叠的「高级计价设置」抽屉；集成「樱夜来信」手绘双尺寸图标子集。
+- 对齐上游 `@opencode/ai` 线缆规范，放开非 Gemini 协议的音视频支持（继续严格受模型 `modalities.input` 声明与用户开关约束）：Chat Completions 支持 `input_audio`（Qwen Omni 自动采用 `data:` URL）与 `video_url`，OpenAI Responses 支持 `input_audio` 与 `input_video`（含工具回执），Anthropic Messages 支持 `video` 块（继续屏蔽协议不支持的音频），并补齐 `.mov`（`video/quicktime`）与 `.mkv`（`video/x-matroska`）魔数识别。
+
+### Gemini 4 Argon 无响应修复
+
+- 修复流式思考块（`thought: true`）写入 `partial.output` 后被误判为已有正文，从而跳过 1s 补试并返回空 `incomplete` 被宿主静默吞回合的问题；补试后仍无可见正文时如实抛出 `GenerationError` 交由宿主 `ResubmitPolicy` 处理。
+- 修复工具回执后紧跟图文多模态用户消息拆出连续两个 `user` 回合、并行 `functionCall` 第 2 项起混入 `skip_thought_signature_validator` 污染签名、思考期未提交正文时 SSE 断流未触发传输层重试、终帧先抛错丢失同帧正文及空 `STOP` 无输出等问题；补齐 `gemini-4-neon`、`gemini-helium` 思考档位与 `LANGUAGE` 结束原因。
+
+## 0.7.5
+
+兼容新版宿主（v0.2.29+）模型区块将「接受图片」改为「是／否」下拉框的界面变更。
+
+- 扩展面板样式中的宿主多模态接管规则，在「模型输入与计价」渲染统一输入开关后同时隐藏新版宿主的「是／否」下拉框与旧版宿主的拨动开关，继续由面板统一接管 `multimodal` 字段，不影响其他供应商面板。
+
 ## 0.7.4
 
 修复 Chat Completions 协议下 `keepThinking` 历史思考回放失效，以及流式/非流式入站思考文本字段的兼容性解析问题。

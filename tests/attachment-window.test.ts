@@ -128,8 +128,9 @@ describe('attachment window on the final HTTP wire', () => {
       expect(bodies[2]).not.toContain(bytes[kind].toString('base64'));
     }
     for (const kind of ['wav', 'video'] as const) {
-      expect(bodies[0].includes(bytes[kind].toString('base64'))).toBe(protocol === 'gemini');
-      expect(bodies[1].includes(bytes[kind].toString('base64'))).toBe(protocol === 'gemini');
+      const supported = kind === 'video' || protocol !== 'anthropic';
+      expect(bodies[0].includes(bytes[kind].toString('base64'))).toBe(supported);
+      expect(bodies[1].includes(bytes[kind].toString('base64'))).toBe(supported);
       expect(bodies[2]).not.toContain(bytes[kind].toString('base64'));
     }
     expect(bodies[2]).toContain('file analysis');

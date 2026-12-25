@@ -12,6 +12,8 @@ export interface OpenCodeText {
   protocolHint: string;
   billing: string;
   billingHint: string;
+  authMode: string;
+  authModeHint: string;
   goPlan: string;
   goPlanHint: string;
   attachments: string;
@@ -19,16 +21,25 @@ export interface OpenCodeText {
   keys: string;
   keysHint: string;
   badProtocol(allowed: string): string;
+  badAccessMode(allowed: string): string;
   badBilling(allowed: string): string;
+  badAuthMode(allowed: string): string;
+  badOauthProfile: string;
+  oauthNotConsole: string;
+  oauthNotSignedIn: string;
+  oauthCallbackRequired: string;
   badGoPlan(allowed: string): string;
   badAttachments(allowed: string): string;
   booleanRequired(key: string): string;
   plainHttp: string;
+  connectionPanel: string;
+  connectionPanelHint: string;
   allowancePanel: string;
   allowancePanelHint: string;
   modelSettingsPanel: string;
   modelSettingsPanelHint: string;
   notGo: string;
+  byokAllowanceNote: string;
   notGateway: string;
   instanceRequired: string;
   unknownMethod(method: string): string;
@@ -59,6 +70,8 @@ export function opencodeText(language: Language): OpenCodeText {
     protocolHint: d['config.protocolHint'],
     billing: d['config.billing'],
     billingHint: d['config.billingHint'],
+    authMode: d['config.authMode'],
+    authModeHint: d['config.authModeHint'],
     goPlan: d['config.goPlan'],
     goPlanHint: d['config.goPlanHint'],
     attachments: d['config.attachments'],
@@ -66,16 +79,25 @@ export function opencodeText(language: Language): OpenCodeText {
     keys: d['config.keys'],
     keysHint: d['config.keysHint'],
     badProtocol: (allowed) => formatMessage(d['error.badProtocol'], { allowed }),
+    badAccessMode: (allowed) => formatMessage(d['error.badAccessMode'], { allowed }),
     badBilling: (allowed) => formatMessage(d['error.badBilling'], { allowed }),
+    badAuthMode: (allowed) => formatMessage(d['error.badAuthMode'], { allowed }),
+    badOauthProfile: d['error.badOauthProfile'],
+    oauthNotConsole: d['error.oauthNotConsole'],
+    oauthNotSignedIn: d['error.oauthNotSignedIn'],
+    oauthCallbackRequired: d['error.oauthCallbackRequired'],
     badGoPlan: (allowed) => formatMessage(d['error.badGoPlan'], { allowed }),
     badAttachments: (allowed) => formatMessage(d['error.badAttachments'], { allowed }),
     booleanRequired: (key) => formatMessage(d['error.booleanRequired'], { key }),
     plainHttp: d['error.plainHttp'],
+    connectionPanel: d['conn.panelTitle'],
+    connectionPanelHint: d['conn.panelDesc'],
     allowancePanel: d['allowance.panelTitle'],
     allowancePanelHint: d['allowance.panelDesc'],
     modelSettingsPanel: d['model.panelTitle'],
     modelSettingsPanelHint: d['model.panelDesc'],
     notGo: d['allowance.notGo'],
+    byokAllowanceNote: d['allowance.byokNote'],
     notGateway: d['allowance.notGateway'],
     instanceRequired: d['error.instanceRequired'],
     unknownMethod: (method) => formatMessage(d['error.unknownMethod'], { method }),

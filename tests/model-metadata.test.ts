@@ -133,8 +133,13 @@ describe('gateway model declarations and prices', () => {
     entry.options.protocol = 'chat';
     result = await query();
     expect(result.input).toContain('audio/wav');
+    expect(result.accepts['audio/wav']).toBe(true);
+    expect(result.accepts['video/mp4']).toBe(true);
+    expect(result.accepts['application/pdf']).toBe(true);
+    entry.options.protocol = 'anthropic';
+    result = await query();
     expect(result.accepts['audio/wav']).toBe(false);
-    expect(result.accepts['video/mp4']).toBe(false);
+    expect(result.accepts['video/mp4']).toBe(true);
     expect(result.accepts['application/pdf']).toBe(true);
     entry.options.attachments = 'off';
     expect(Object.values((await query()).accepts).every(value => value === false)).toBe(true);

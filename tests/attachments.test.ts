@@ -34,8 +34,10 @@ describe('declared attachment inputs', () => {
     expect(supportsAttachment({ ...policy, files: false }, 'application/pdf')).toBe(false);
     expect(supportsAttachment({ ...policy, images: false }, 'image/gif')).toBe(false);
     expect(supportsAttachment({ ...policy, protocol: 'anthropic' }, 'audio/wav')).toBe(false);
-    expect(supportsAttachment({ ...policy, protocol: 'responses' }, 'audio/wav')).toBe(false);
-    expect(supportsAttachment({ ...policy, protocol: 'chat' }, 'audio/wav')).toBe(false);
+    expect(supportsAttachment({ ...policy, protocol: 'responses' }, 'audio/wav')).toBe(true);
+    expect(supportsAttachment({ ...policy, protocol: 'chat' }, 'audio/wav')).toBe(true);
+    expect(supportsAttachment({ facts: { input: ['text', 'video/mp4'] }, protocol: 'anthropic' }, 'video/mp4')).toBe(true);
+    expect(supportsAttachment({ facts: { input: ['text', 'image/png'] }, protocol: 'anthropic' }, 'video/mp4')).toBe(false);
     expect(supportsAttachment({ protocol: 'gemini' }, 'application/pdf')).toBe(false);
   });
 
@@ -304,22 +306,43 @@ describe('native wire attachments', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it.each(['chat', 'responses', 'anthropic', 'gemini'] as const)('encodes PDF and protocol-compatible audio in %s', async protocol => {
+  it.each(['chat', 'responses', 'anthropic', 'gemini'] as const)('encodes PDF and protocol-compatible audio/video in %s', async protocol => {
+    const video = Buffer.from('\x00\x00\x00\x18ftypisomfixture video', 'latin1');
+    const richFacts = { input: ['text', 'image/gif', 'audio/wav', 'video/mp4', 'application/pdf'] };
+    const richHistory = [message('user', 'read these', { blobs: [
+      ...history[0].context.blobs!,
+      { handle: 'mp4', mime: 'video/mp4', name: 'clip.mp4', fallbackText: '[clip.mp4]' },
+    ] })];
+    const readRich = (handle: string) => handle === 'mp4' ? video : read(handle);
     const bodies: any[] = [];
     vi.stubGlobal('fetch', vi.fn(async (_url, init) => { bodies.push(JSON.parse(init.body)); return new Response(JSON.stringify(response(protocol))); }));
     const client = new OpenCodeProvider({ baseUrl: 'https://fixture.invalid', protocol, keepThinking: () => false,
-      attachments: () => ({ facts, protocol, read }),
+      attachments: () => ({ facts: richFacts, protocol, read: readRich }),
     });
-    await client.respond({ model: 'fixture', input: [] }, { context: history });
+    await client.respond({ model: 'fixture', input: [] }, { context: richHistory });
     const body = JSON.stringify(bodies[0]);
     expect(body).toContain(pdf.toString('base64'));
+    expect(body).toContain(video.toString('base64'));
     expect(body).toContain('[archive.zip]');
     expect(body).not.toContain('UEsDBA==');
     if (protocol === 'gemini') {
-      expect(body).toContain('inlineData'); expect(body).toContain('audio/wav');
+      expect(body).toContain('inlineData');
+      expect(body).toContain('audio/wav');
+      expect(body).toContain('video/mp4');
+    } else if (protocol === 'chat') {
+      const content = bodies[0].messages[0].content;
+      expect(content).toContainEqual({ type: 'input_audio', input_audio: { data: wav.toString('base64'), format: 'wav' } });
+      expect(content).toContainEqual({ type: 'video_url', video_url: { url: `data:video/mp4;base64,${video.toString('base64')}` } });
+    } else if (protocol === 'responses') {
+      const content = bodies[0].input[0].content;
+      expect(content).toContainEqual({ type: 'input_audio', audio_url: `data:audio/wav;base64,${wav.toString('base64')}` });
+      expect(content).toContainEqual({ type: 'input_video', video_url: `data:video/mp4;base64,${video.toString('base64')}` });
+    } else {
+      const content = bodies[0].messages[0].content;
+      expect(body).not.toContain(wav.toString('base64'));
+      expect(content).toContainEqual(expect.objectContaining({ type: 'document' }));
+      expect(content).toContainEqual({ type: 'video', source: { type: 'base64', media_type: 'video/mp4', data: video.toString('base64') } });
     }
-    else expect(body).not.toContain(wav.toString('base64'));
-    if (protocol === 'anthropic') expect(body).toContain('"type":"document"');
   });
 
   it('retries a media rejection once, quarantines the rejected bytes for that model and keeps history', async () => {

@@ -153,7 +153,7 @@ describe('documented protocol contracts', () => {
   const usageMetadata = { promptTokenCount: 100, cachedContentTokenCount: 75, totalTokenCount: 100, cost: 0,
     opencode: { billing_source: 'go', allowance: 0.02 } };
 
-  it.each(['MALFORMED_RESPONSE', 'MALFORMED_FUNCTION_CALL'])('bounds retries and keeps the usage of streams ending in %s', async finishReason => {
+  it.each(['MALFORMED_RESPONSE', 'MALFORMED_FUNCTION_CALL'])('bounds retries, preserves usage, and surfaces empty streams ending in %s instead of swallowing the turn', async finishReason => {
     const chunk = {
       candidates: [{ content: { parts: [{ functionCall: { name: 'draw', args: {} } }] }, finishReason }],
       usageMetadata,
@@ -163,12 +163,17 @@ describe('documented protocol contracts', () => {
     vi.stubGlobal('fetch', fetch);
     const client = new OpenCodeProvider({ baseUrl: 'https://fixture.invalid', protocol: 'gemini', keepThinking: () => false });
     const onEvent = vi.fn();
-    const generation = await client.respond({ model: 'fixture', input: 'hi' }, { onEvent });
+    let caught: any;
+    try {
+      await client.respond({ model: 'fixture', input: 'hi' }, { onEvent });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeDefined();
+    expect(caught.name).toBe('GenerationError');
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(generation.response).toMatchObject({ status: 'incomplete', output: [],
-      incomplete_details: { reason: 'upstream_malformed_response' } });
-    expect(generation.attempts.map(attempt => attempt.responseId)).toEqual(['failed-1', 'failed-2']);
-    for (const attempt of generation.attempts) expect(attempt).toMatchObject({ status: 200, outcome: 'failed',
+    expect(caught.attempts.map((attempt: any) => attempt.responseId)).toEqual(['failed-1', 'failed-2']);
+    for (const attempt of caught.attempts) expect(attempt).toMatchObject({ status: 200, outcome: 'failed',
       meters: { input: 100, cachedInput: 75, uncachedInput: 25, total: 100,
         native: { cost: 0, opencode: { allowance: 0.02 } } } });
     expect(onEvent).not.toHaveBeenCalled();
@@ -485,5 +490,122 @@ describe('documented protocol contracts', () => {
     expect(g2.response.output.find((i: any) => i.type === 'reasoning')).toEqual(
       expect.objectContaining({ content: [{ type: 'reasoning_text', text: 'unary thought' }] }),
     );
+  });
+
+  it('encodes Chat Qwen Omni audio as data URL, sniffs MKV/MOV, and encodes Responses/Messages tool-result audio & video', async () => {
+    const wav = Buffer.from('RIFF1234WAVEfmt fixture audio');
+    const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+    const mov = Buffer.from('\x00\x00\x00\x18ftypqt  fixture mov', 'latin1');
+    const mkv = Buffer.from('\x1aE\xdf\xa3\x42\x82matroska fixture', 'latin1');
+    const mp4 = Buffer.from('\x00\x00\x00\x18ftypisomfixture mp4', 'latin1');
+
+    // 1. Chat Completions with Qwen Omni: `input_audio.data` MUST be a `data:` URL; `.mov` and `.mkv` keep exact MIME
+    let chatBody: any;
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => { chatBody = JSON.parse(init.body); return new Response(JSON.stringify(answer('chat'))); }));
+    const chatClient = new OpenCodeProvider({
+      baseUrl: 'https://fixture.invalid',
+      protocol: 'chat',
+      keepThinking: () => false,
+      attachments: () => ({
+        protocol: 'chat',
+        facts: { input: ['text', 'audio/wav', 'video/quicktime', 'video/x-matroska'] },
+        read: (h) => ({ wav, mov, mkv } as Record<string, Buffer>)[h] ?? null,
+      }),
+    });
+    await chatClient.respond(
+      { model: 'qwen3.8-omni-flash', input: [] },
+      {
+        context: [message('user', 'listen and watch', {
+          blobs: [
+            { handle: 'wav', mime: 'audio/wav', name: 'a.wav', fallbackText: '[a.wav]' },
+            { handle: 'mov', mime: 'video/quicktime', name: 'b.mov', fallbackText: '[b.mov]' },
+            { handle: 'mkv', mime: 'video/x-matroska', name: 'c.mkv', fallbackText: '[c.mkv]' },
+          ],
+        })],
+      },
+    );
+    expect(chatBody.messages[0].content).toContainEqual({
+      type: 'input_audio',
+      input_audio: { data: `data:audio/wav;base64,${wav.toString('base64')}`, format: 'wav' },
+    });
+    expect(chatBody.messages[0].content).toContainEqual({
+      type: 'video_url',
+      video_url: { url: `data:video/quicktime;base64,${mov.toString('base64')}` },
+    });
+    expect(chatBody.messages[0].content).toContainEqual({
+      type: 'video_url',
+      video_url: { url: `data:video/x-matroska;base64,${mkv.toString('base64')}` },
+    });
+
+    // 2. OpenAI Responses: tool-result audio (`audio/pcm` with format) & video (`input_video`)
+    let respBody: any;
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => { respBody = JSON.parse(init.body); return new Response(JSON.stringify(answer('responses'))); }));
+    const respClient = new OpenCodeProvider({
+      baseUrl: 'https://fixture.invalid',
+      protocol: 'responses',
+      keepThinking: () => false,
+      attachments: () => ({
+        protocol: 'responses',
+        facts: { input: ['text', 'audio/pcm', 'video/mp4'] },
+        read: (h) => ({ pcm, mp4 } as Record<string, Buffer>)[h] ?? null,
+      }),
+    });
+    await respClient.respond(
+      { model: 'muse-spark-1.3', input: [] },
+      {
+        context: [
+          functionCall('fc_1', 'fetch_media', '{}'),
+          functionResult('fc_1', 'media ready', {
+            blobs: [
+              { handle: 'pcm', mime: 'audio/pcm', name: 'raw.pcm', fallbackText: '[raw.pcm]' },
+              { handle: 'mp4', mime: 'video/mp4', name: 'clip.mp4', fallbackText: '[clip.mp4]' },
+            ],
+          }),
+        ],
+      },
+    );
+    const respOut = respBody.input.find((i: any) => i.type === 'function_call_output').output;
+    expect(respOut).toContainEqual({
+      type: 'input_audio',
+      audio_url: `data:audio/pcm;base64,${pcm.toString('base64')}`,
+      format: { type: 'audio/pcm' },
+    });
+    expect(respOut).toContainEqual({
+      type: 'input_video',
+      video_url: `data:video/mp4;base64,${mp4.toString('base64')}`,
+    });
+
+    // 3. Anthropic Messages: tool-result video block for video-capable Qwen/MiniMax models; audio stays blocked
+    const msgContext = [
+      functionCall('fc_2', 'fetch_video', '{}'),
+      functionResult('fc_2', 'video ready', {
+        blobs: [
+          { handle: 'mp4', mime: 'video/mp4', name: 'clip.mp4', fallbackText: '[clip.mp4]' },
+          { handle: 'wav', mime: 'audio/wav', name: 'a.wav', fallbackText: '[a.wav]' },
+        ],
+      }),
+    ];
+    const preparedMsg = prepareAttachments(
+      { model: 'qwen4-max', input: [] },
+      { context: msgContext },
+      { protocol: 'anthropic', facts: { input: ['text', 'video/mp4', 'audio/wav'] }, read: (h) => (h === 'mp4' ? mp4 : wav) },
+    );
+    const msgBody: any = buildMessagesBody({ model: 'qwen4-max', input: [] }, preparedMsg.options);
+    const toolContent = msgBody.messages[1].content[0].content;
+    expect(toolContent).toContainEqual({
+      type: 'video',
+      source: { type: 'base64', media_type: 'video/mp4', data: mp4.toString('base64') },
+    });
+    expect(JSON.stringify(toolContent)).not.toContain(wav.toString('base64'));
+
+    // 4. Model capability discovery (`inputCapabilities`) intersects protocol support with model declaration
+    const baseEntry = { kind: 'opencode', baseUrl: 'https://fixture.invalid', spec: { model: 'qwen4-max', thinking: false } };
+    const msgCaps = inputCapabilities({ ...baseEntry, options: { protocol: 'anthropic' } }, { input: ['text', 'image/png', 'audio/wav', 'video/mp4'] });
+    expect(msgCaps.inputs.find(i => i.kind === 'video')).toMatchObject({ declared: true, available: true, enabled: true });
+    expect(msgCaps.inputs.find(i => i.kind === 'audio')).toMatchObject({ declared: true, available: false, enabled: false });
+
+    const chatCaps = inputCapabilities({ ...baseEntry, options: { protocol: 'chat', inputVideo: false } }, { input: ['text', 'audio/wav', 'video/mp4'] });
+    expect(chatCaps.inputs.find(i => i.kind === 'audio')).toMatchObject({ declared: true, available: true, enabled: true });
+    expect(chatCaps.inputs.find(i => i.kind === 'video')).toMatchObject({ declared: true, available: true, enabled: false });
   });
 });

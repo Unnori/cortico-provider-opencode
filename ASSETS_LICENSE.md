@@ -34,7 +34,16 @@
 
 ---
 
-## 二、其余 AI 辅助生成配图与二创改造形象说明
+## 二、「樱夜来信」手绘 UI 图标子集版权声明（`LicenseRef-Unnori-Icons-1.0`）
+
+本扩展 WebUI 面板与 `assets/icons/nori/`、`src/webui/icons-data.ts` 中集成的 10 枚双尺寸手绘图标（`nori-bolt`、`nori-crown`、`nori-globe`、`nori-heart-key`、`nori-petal-refresh`、`nori-shield-check`、`nori-sliders`、`nori-sparkle`、`nori-terminal`、`nori-trend`）源自 **「樱夜来信（Sakura Night Letters）」** 原创手绘图标集（作者：`@云纪 (Unnori)`），独立遵循 `assets/icons/nori/LICENSE.txt`（`LicenseRef-Unnori-Icons-1.0`），不适用仓库 MIT 代码协议：
+
+- **允许**：非商业个人使用、学习与开源扩展本地界面渲染（署名可选）；
+- **严格禁止**：任何商业用途或付费分发，以及**以任何形式将图标 SVG、路径数据或渲染图像输入/投喂给任何生成式 AI 模型、训练或微调管线**。
+
+---
+
+## 三、其余 AI 辅助生成配图与二创改造形象说明
 
 除上述明确标注受画师著作权保护的约稿表情包（以及其他日后明确标注画师署名的约稿作品）外，本仓库、文档页面与配套图床（如 `img.sqnori.com`、`counter.sqnori.com`、`readme.sqnori.com` 等）中出现的其余配图均作如下如实声明：
 
@@ -44,7 +53,7 @@
 
 ---
 
-## 三、微信赞赏码使用说明
+## 四、微信赞赏码使用说明
 
 - **涉及素材**：`米诺Minus 的赞赏码`（`https://img.sqnori.com/2026/11/d2f19471e015c047bdeaf020ac6a3ea8.jpg`）
 - **用途限定**：仅限用于向 **`@云纪`** 提供完全自愿、无偿的开源开发赞赏支持（微信扫码时可自由选择**匿名**或**留言**）；
@@ -52,7 +61,7 @@
 
 ---
 
-## 四、联系与反馈
+## 五、联系与反馈
 
 如对素材权属有疑问、需要额外授权，或发现侵权与盗用行为，请通过仓库 Issue 或联系约稿人 **`@云纪`**（GitHub: [@Unnori](https://github.com/Unnori)）。
 
@@ -67,8 +76,10 @@ Source code in this repository follows the **MIT** license declared in [LICENSE]
    - **Character / Commissioner**: `@云纪` (Nori).
    - **Permitted**: Personal, non-commercial use as chat stickers/reactions (crediting `@云纪` and `@十一飒` when reposting).
    - **Strictly Prohibited** without explicit permission from `@云纪`: **No AI training, fine-tuning, LoRA, img2img, ControlNet/IP-Adapter, or feeding into any AI tool**; **no claiming or impersonating Nori as your own OC/persona**; **no commercial use, merchandise, or paid redistribution**; **no malicious edits or credit removal**.
-2. **Other Decorative Images (AI-Generated & Fan-Art Adaptations)**:
+2. **"Sakura Night Letters" Hand-Drawn UI Icons (`assets/icons/nori/`, `LicenseRef-Unnori-Icons-1.0`)**:
+   - Authored by `@云纪 (Unnori)` (10 dual-size icons bundled for the WebUI). Permitted for non-commercial use only (credit optional); **commercial use and feeding any SVG/path/rendered artwork into generative AI models or training pipelines are strictly prohibited** (see `assets/icons/nori/LICENSE.txt`).
+3. **Other Decorative Images (AI-Generated & Fan-Art Adaptations)**:
    - Unless explicitly credited to a human artist, other decorative visuals (including `assets/icon.png`, hero illustrations, cloud README promo covers (`01-cover.webp`), note/crest avatars, and counter sprites) are **AI-generated**.
    - Not all depicted characters are original OCs — for example, **Gemini Cat** is adapted from a widely known community fan-art design, and all underlying brand or fan-art elements remain with their respective original creators/owners. These images are used strictly for non-commercial open-source decoration without claiming exclusive copyright.
-3. **WeChat Tip QR Code (`d2f19471e015c047bdeaf020ac6a3ea8.jpg`)**:
+4. **WeChat Tip QR Code (`d2f19471e015c047bdeaf020ac6a3ea8.jpg`)**:
    - Strictly for voluntary tipping to `@云纪` (anonymous tips and optional messages are both supported). Tampering or misuse is strictly prohibited; forks or derivative redistributions must remove the personal tipping QR code.

@@ -13,7 +13,13 @@
 - [Claude 工具回执](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)、[并行工具](https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use)、[文本文档与 PDF](https://platform.claude.com/docs/en/build-with-claude/citations)、[图片](https://platform.claude.com/docs/en/build-with-claude/vision)。
 - [Claude thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)与[手动预算](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)：模型差异、采样限制、签名和 redacted_thinking 回放。
 
-官方 OpenCode 文档没有给出全部跨协议媒体转换规则，所以附件许可取“所选模型声明 ∩ 已实现的协议格式 ∩ 用户设置”。按用户决定，音视频继续只允许原生 Gemini；这项限制不代表 Chat 协议本身没有音频功能。普通 `text` 模态不被解释成支持上传任意文本文件。
+官方 OpenCode 文档没有给出全部跨协议媒体转换规则，所以附件许可取“所选模型声明 ∩ 已实现的协议格式 ∩ 用户设置”，扩展不会自动切换用户所选协议。普通 `text` 模态不被解释成支持上传任意文本文件。
+
+0.8.0 按上游 `anomalyco/opencode`（`packages/ai/src/protocols/`）线缆规范补齐非 Gemini 协议的音视频支持：
+- **Chat Completions**：音频走 `input_audio`（默认裸 base64，Qwen Omni 模型按官方文档与 `alibaba-chat.ts` 走 `data:` URL），视频走 `video_url`（`data:` URL），PDF 走 `file`。
+- **OpenAI Responses**：音频走 `input_audio`（`audio_url` `data:` URL，`audio/pcm` 附带 `format`），视频走 `input_video`（`video_url` `data:` URL），文档走 `input_file`。
+- **Anthropic Messages**：视频走 `video` 块（`source.type = "base64"`，用户消息与 `tool_result` 均支持），图片走 `image`，PDF／`text/plain` 走 `document`；Messages 协议本身无音频块，继续禁止音频。
+- **Google Gemini**：图片、音频、视频与模型声明文件均走 `inlineData`。
 
 模型思考表为上述日期核对的明确 ID 清单；未知 ID 不套用其他型号的原生思考字段，也不自动选择协议。原生 Gemini 的“关闭思考”在不可关闭的模型上表示最低允许档位。Claude 必须思考的型号用低 effort；Sonnet 5.5 使用 between_tools；Claude 4.5 使用手动预算最低值 1024，输出上限不足时明确报错。后续官方模型更新仍需更新表，而不是用版本前缀猜能力。
 
@@ -39,6 +45,12 @@
 | 16 | 读附件抛错或文本非 UTF-8 会破坏整次调用／内容 | 保留附件说明并剔除不可读取或编码无效的附件 |
 
 端点和鉴权核对后保留官方路径；Gemini 网关请求统一使用 OpenCode 声明的 Bearer，不额外发送 Google 原生密钥头。
+
+## 0.8.0 补充核对（Gemini 4 Argon、BYOK 与 Console OAuth）
+
+- **Gemini 4 Argon 流式与回合稳定性**：仅当 `partial` 已产出可见 `output_text` 时才在 `MALFORMED_RESPONSE` / `MALFORMED_FUNCTION_CALL` 下保留半文 `incomplete`；仅含 `thought: true` 思考块或空 `STOP` 时执行 1s 补试，补试仍无可见输出则抛出 `GenerationError` 交由宿主 `ResubmitPolicy` 重试；并行 `functionCall` 仅首项回放 `skip_thought_signature_validator` 兜底；思考期未提交正文前断流抛出 `ResponseProtocolError` 复用传输层自动重连；工具回执后紧跟图文多模态用户消息并入同一 `user` 回合；补齐 `gemini-4-neon`、`gemini-helium` 档位与 `LANGUAGE` 过滤终态。
+- **BYOK 工作区连接（`/inference/custom/<connection_id>`）**：按 [OpenCode Providers API](https://opencode.ai/docs/console/api/providers/) 直接拼接 `/chat/completions`、`/responses`、`/messages`、`/models/<model>:generateContent`，不注入家族前缀，模型列表走 `/console/api/v1/models`。
+- **Console 多工作区浏览器 OAuth**：对齐 OpenCode 官方 `POST /console/auth/device/code`（`supports_org_scope: true`）与 `POST /console/auth/device/token` 契约，经 `GET /console/api/user`、`GET /console/api/orgs` 与 `GET /console/api/v2/config` 解析目标工作区并在推理、目录与额度请求中携带 `x-org-id`（API Key 模式仍经 `GET /console/api/v2/me` 核验）；令牌与面板私有 API Key 均以 `0o700`/`0o600` 存放于端点私有目录并严格锁定签发源域名。
 
 ## 验证与未覆盖范围
 

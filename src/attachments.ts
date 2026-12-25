@@ -29,7 +29,7 @@ export interface AttachmentPolicy {
 export function supportsAttachment(policy: Pick<AttachmentPolicy, 'facts' | 'protocol' | 'images' | 'audio' | 'video' | 'files' | 'enabled'>, mime: string): boolean {
   mime = canonicalMime(mime);
   if (policy.enabled === false) return false;
-  // Adapter policy: audio and video use only the explicitly selected native Gemini protocol.
+  // Intersect protocol wire capabilities with exact model MIME declarations and user switches.
   if (!protocolAccepts(policy.protocol, mime)) return false;
   if (mime.startsWith('image/') && policy.images === false) return false;
   if (mime.startsWith('audio/') && policy.audio === false) return false;
@@ -77,9 +77,16 @@ function sniff(bytes: Buffer, claimed: string): string | null {
   if (head.startsWith('FORM') && ['AIFF', 'AIFC'].includes(head.slice(8, 12))) return 'audio/aiff';
   if (head.slice(4, 8) === 'ftyp') {
     if (/hei[cf]|mif1/.test(head.slice(8))) return claimed === 'image/heif' ? claimed : 'image/heic';
+    if (head.slice(8, 10) === 'qt') return 'video/quicktime';
     return claimed.startsWith('audio/') ? 'audio/mp4' : 'video/mp4';
   }
-  if (head.startsWith('\x1aE\xdf\xa3')) return claimed.startsWith('audio/') ? 'audio/webm' : 'video/webm';
+  if (head.startsWith('\x1aE\xdf\xa3')) {
+    const probe = bytes.toString('latin1', 0, Math.min(bytes.length, 64));
+    if (probe.includes('matroska') || (!probe.includes('webm') && claimed === 'video/x-matroska')) {
+      return 'video/x-matroska';
+    }
+    return claimed.startsWith('audio/') ? 'audio/webm' : 'video/webm';
+  }
   if (claimed.startsWith('image/') || claimed === 'application/pdf') return null;
   // Exact model declarations can include raw PCM or other binary formats without a magic header.
   return claimed;
@@ -161,7 +168,7 @@ export function prepareAttachments(request: Request, options: GenerateOptions, p
       const part = raw as Part;
       if (!['input_image', 'input_file', 'input_audio', 'input_video'].includes(part.type)) return part;
       if (index < from) return historical(String(part.filename ?? part.type));
-      const url = part.image_url ?? part.file_data ?? part.video_url;
+      const url = part.image_url ?? part.file_data ?? part.video_url ?? part.audio_url;
       const data = typeof url === 'string' ? parseDataUrl(url) : part.type === 'input_audio' && part.input_audio?.data
         ? parseDataUrl(`data:audio/${part.input_audio.format};base64,${part.input_audio.data}`) : null;
       if (!data) return omit('unreadable inline media', 'unknown');
@@ -189,14 +196,69 @@ export function prepareAttachments(request: Request, options: GenerateOptions, p
   return { options: { ...options, context }, hashes: candidates.filter(candidate => candidate.part.type !== 'input_text').map(candidate => candidate.hash) };
 }
 
-/** Chat's file bridge is also used by the Messages/Gemini translators. */
-export function chatMediaParts(messages: Array<Record<string, any>>): Array<Record<string, any>> {
+/** Normalize an audio MIME type to OpenAI Chat Completions' format token (matching @opencode/ai). */
+function chatAudioFormat(mime: string): string {
+  const subtype = mime.slice('audio/'.length).split(';', 1)[0].trim().replace(/^x-/, '');
+  if (subtype === 'mpeg') return 'mp3';
+  if (subtype === 'wave' || subtype === 'vnd.wave') return 'wav';
+  return subtype;
+}
+
+/**
+ * Per OpenCode Console docs and @opencode/ai (`alibaba-chat.ts`), Qwen Omni Chat Completions
+ * endpoints require `data:` URLs (or public HTTPS URLs) for `input_audio.data` and reject raw base64.
+ */
+function chatAudioUsesDataUrl(model?: string): boolean {
+  return typeof model === 'string' && /(?:^|[/-])qwen[\d.]*-omni\b/i.test(model);
+}
+
+/** Map inline audio/video `file` parts onto Chat Completions `input_audio` / `video_url` blocks. */
+export function chatMediaParts(messages: Array<Record<string, any>>, model?: string): Array<Record<string, any>> {
+  const audioAsDataUrl = chatAudioUsesDataUrl(model);
   return messages.map(message => ({ ...message, content: Array.isArray(message.content) ? message.content.map((part: Part) => {
     if (part.type !== 'file') return part;
-    const data = parseDataUrl(String(part.file?.file_data ?? ''));
+    const dataUrl = String(part.file?.file_data ?? '');
+    const data = parseDataUrl(dataUrl);
     if (!data) return part;
-    if (data.mime.startsWith('audio/')) return { type: 'input_audio', input_audio: { data: data.bytes.toString('base64'), format: data.mime === 'audio/mpeg' ? 'mp3' : data.mime.split('/')[1] } };
-    if (data.mime.startsWith('video/')) return { type: 'video_url', video_url: { url: part.file.file_data } };
+    if (data.mime.startsWith('audio/')) {
+      return {
+        type: 'input_audio',
+        input_audio: {
+          data: audioAsDataUrl ? dataUrl : data.bytes.toString('base64'),
+          format: chatAudioFormat(data.mime),
+        },
+      };
+    }
+    if (data.mime.startsWith('video/')) return { type: 'video_url', video_url: { url: dataUrl } };
     return part;
   }) : message.content }));
+}
+
+/** Map inline audio/video `input_file` parts onto OpenCode's native Responses `input_audio` / `input_video` blocks. */
+export function responsesMediaParts(input: Array<Record<string, any>>): Array<Record<string, any>> {
+  const convertPart = (part: Part): Part => {
+    if (!part || typeof part !== 'object' || part.type !== 'input_file') return part;
+    const dataUrl = typeof part.file_data === 'string' ? part.file_data : '';
+    const data = parseDataUrl(dataUrl);
+    if (!data) return part;
+    if (data.mime.startsWith('audio/')) {
+      return data.mime === 'audio/pcm'
+        ? { type: 'input_audio', audio_url: dataUrl, format: { type: 'audio/pcm' } }
+        : { type: 'input_audio', audio_url: dataUrl };
+    }
+    if (data.mime.startsWith('video/')) {
+      return { type: 'input_video', video_url: dataUrl };
+    }
+    return part;
+  };
+  return input.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    if (item.type === 'message' && Array.isArray(item.content)) {
+      return { ...item, content: item.content.map(convertPart) };
+    }
+    if (item.type === 'function_call_output' && Array.isArray(item.output)) {
+      return { ...item, output: item.output.map(convertPart) };
+    }
+    return item;
+  });
 }

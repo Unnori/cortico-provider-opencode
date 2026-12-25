@@ -15,7 +15,8 @@ import { GenerationError, type Generation } from 'cortico/core/generation.ts';
 type PartialResponse = NonNullable<GenerationError['partial']>;
 
 /** The text a partial response already produced, if any. */
-function producedText(partial: PartialResponse): string {
+export function producedText(partial: PartialResponse | null | undefined): string {
+  if (!partial) return '';
   const output = (partial as { output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> }).output;
   if (!Array.isArray(output)) return '';
   let text = '';

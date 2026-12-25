@@ -28,16 +28,27 @@ export interface KeyCursor {
 }
 
 export interface KeyCursorOptions {
-  names: readonly string[];
+  names: readonly string[] | (() => readonly string[]);
   read: (name: string) => string;
 }
 
 export function createKeyCursor(opts: KeyCursorOptions): KeyCursor {
   let index = 0;
+  let lastPrimary = '';
+
+  const listNames = (): readonly string[] => (typeof opts.names === 'function' ? opts.names() : opts.names);
 
   function select(start: number, rejectedValue?: string): KeyCredential | null {
-    for (let step = start; step < opts.names.length; step++) {
-      const name = opts.names[step];
+    const names = listNames();
+    const primary = names.length > 0 ? opts.read(names[0]) : '';
+    if (primary && primary !== lastPrimary) {
+      lastPrimary = primary;
+      if (start > 0 && rejectedValue === undefined) start = 0;
+    } else if (!primary && lastPrimary) {
+      lastPrimary = '';
+    }
+    for (let step = start; step < names.length; step++) {
+      const name = names[step];
       const value = opts.read(name);
       if (value && value !== rejectedValue) {
         index = step;
@@ -60,7 +71,7 @@ export function createKeyCursor(opts: KeyCursorOptions): KeyCursor {
       return index;
     },
     names(): string[] {
-      return [...opts.names];
+      return [...listNames()];
     },
   };
 }

@@ -87,6 +87,7 @@ export async function readLimitedText(response: Response, maxBytes: number, labe
 
 const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi,
+  /\boc_(?:sk|at|rt)_[A-Za-z0-9_-]{8,}\b/g,
   /\bsk-[A-Za-z0-9_-]{12,}\b/g,
   /\bAIza[0-9A-Za-z_-]{20,}\b/g,
   /\bya29\.[0-9A-Za-z._-]{16,}\b/g,

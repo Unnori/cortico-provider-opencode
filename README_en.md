@@ -45,9 +45,10 @@
 
 ## ✨ Key Capabilities
 
+- **Three-Tab Connection Switchboard (`Go subscription` / `Pay-as-you-go` / `Custom`)**: Switch cleanly across official Go, pay-as-you-go, and a dedicated **Custom** tab for manual API URLs (natively supporting **OpenCode BYOK `/inference/custom/<connection_id>`** and LiteLLM / Bifrost / Portkey proxy gateways while locking Custom credentials strictly to API Key); Go plan tiers are detected automatically without manual selection.
+- **Self-Contained API Key Vault & Multi-Workspace Console OAuth**: Removes the duplicate host endpoint block in favor of an integrated `0o600` private key vault (compatible with `.env` and multi-key rotation) plus 1-click connection testing, alongside official **OpenCode Console Multi-Workspace Browser OAuth** (`supports_org_scope: true` + `x-org-id` workspace routing, automatic refresh, and cloud revocation).
 - **Four Protocols Over One Endpoint**: Switch freely between `chat` (default), `responses`, `anthropic` (Messages) and `gemini` via `options.protocol`, supporting text, reasoning, tool calls and native multimodal attachments.
-- **Go Subscription & Console Balance Billing**: Defaults to `go` subscription allowance and also supports pay-as-you-go `balance`; when left blank, billing is inferred from the pasted gateway URL so balance URLs never silently route to Go.
-- **Built-in Pricebook & Allowance Panel**: Displays live per-million-token rates (including cache write durations and modality rates) with editable overrides; Go endpoints include 5-hour, weekly and monthly allowance bars with reset countdowns without firing background network requests on open.
+- **Read-Only Official Catalog Pricing & Dual-Layer Allowance Panel**: Auto-populates read-only official catalog rates by default with custom overrides folded under **Advanced pricing settings**, collapses advanced generation parameters in the Model block by default, and provides 5h / weekly / monthly Go usage bars without background network calls on open.
 - **Latest-Batch Native Attachments & Guards**: Sends images, audio, video and PDF/document bytes only for the latest delivery batch, inspecting real file headers and pixel dimensions without mutating stored conversation history.
 - **Sequential Key Rotation & Transport Hardening**: Rotate across semicolon-separated backup secret variable names on `401/403`; blocks plain HTTP on public hosts, rejects redirects, redacts secrets/tokens/PII before truncating error text, writes caches atomically (`0o700`/`0o600`), and degrades gracefully on 5xx / offline errors.
 
@@ -69,6 +70,7 @@ The gateway root is `https://opencode.ai/inference`. The URL identifies the gate
 | `https://opencode.ai/inference/go/openai/v1` | Go subscription (default) |
 | `https://opencode.ai/inference/openai/v1` | Console pay-as-you-go balance |
 | `https://opencode.ai/inference` | Bare root — defaults to Go; family path added from protocol |
+| `https://opencode.ai/inference/custom/conn_...` | Workspace BYOK connection (direct protocol paths, models from `/console/api/v1/models`) |
 | Custom proxy / private gateway URL | Used verbatim (public hosts must use `https://`) |
 
 - `options.billing` accepts `go` (Go / Go Plus / Go Teams allowance under `/go`) or `balance` (Console credit without `/go`).
@@ -102,9 +104,9 @@ Fetching the model list reads gateway `modalities.input`, limits and `cost` decl
 
 | Protocol | Images | Docs | Audio | Video | Wire Format & Notes |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `chat` | ✅ | ✅ | ❌ | ❌ | Images via `image_url`, PDF via `file`; audio/video restricted to native `gemini` |
-| `responses` | ✅ | ✅ | ❌ | ❌ | Images via `input_image`, supported PDF / text / document files via `input_file` |
-| `anthropic` | ✅ | ✅ | ❌ | ❌ | Images via `image`, PDF / `text/plain` via `document`, preserved inside `tool_result.content` |
+| `chat` | ✅ | ✅ | ✅ | ✅ | Images via `image_url`, PDF via `file`, audio via `input_audio` (`data:` URL for Qwen Omni), video via `video_url` (gated by model declaration) |
+| `responses` | ✅ | ✅ | ✅ | ✅ | Images via `input_image`, supported PDF / text / document files via `input_file`, audio via `input_audio`, video via `input_video` (incl. tool results) |
+| `anthropic` | ✅ | ✅ | ❌ | ✅ | Images via `image`, PDF / `text/plain` via `document`, model-declared video via `video` blocks (preserved inside `tool_result.content`); Messages has no audio block |
 | `gemini` | ✅ | ✅ | ✅ | ✅ | Model-declared images, native audio (raw bytes incl. MP3 aliases, Ogg Opus, ID3-tagged AAC), video and PDF via `inlineData` |
 
 - **Latest-Batch Window (`0.7.1+`)**: Raw attachment bytes are sent only with the latest delivery batch and its tool loop. Subsequent user turns or external events keep fallback text and references for older attachments without re-sending bytes or mutating stored history.
@@ -126,9 +128,9 @@ Fetching the model list reads gateway `modalities.input`, limits and `cost` decl
 > <img src="https://img.sqnori.com/stickers/Nori_peek.webp" width="58" align="left" alt="Nori peek sticker" />
 > <strong>Quiet by Default</strong>: Opening the subscription allowance panel never fires background network calls; it checks local read-only <code>state</code> first, starts 5-minute polling only after a successful manual <strong>Refresh now</strong>, and smoothly estimates progress from the local spend ledger in between.<br clear="left" />
 
-Endpoint editor sections render in order: **Connection → Model and generation → Subscription allowance → Model inputs and pricing → Protocol**.
+Endpoint editor sections render in order: **Connection & authentication → Model and generation (advanced parameters folded by default) → Subscription allowance → Model inputs and pricing → Protocol**.
 
-- **Automatic Rates & Overrides**: Prefers live gateway `cost` declarations, falling back to the 2026-11-17 snapshot and legacy official price tables. Supports uncached input, output (incl. reasoning), cached read, duration-specific cache writes, modality rates, context tiers and peak-hour windows. Missing rates stay blank rather than pretending to be free.
+- **Read-Only Official Catalog Pricing & Advanced Overrides**: Syncs live gateway `cost` declarations (backed by a bundled snapshot) and displays rates as read-only quote cards on the main surface; custom per-million-token overrides and full JSON rules live inside the collapsed **Advanced pricing settings** drawer with 1-click restore to official automatic prices.
 - **Go Equivalent vs Actual Spend**: `balance` records `marginal` cost and `go` records `equivalent` allowance usage. New Go drafts enable **Show Go estimates under Actual spend** (`options.mirrorGoSpend`) by default while letting manual `marginal` overrides win. When the gateway reports an actual Console balance debit (e.g., Go overage billed to balance), Actual spend records the gateway's exact USD charge and excludes it from local Go allowance estimates.
 - **Subscription Allowance Panel (Go Only)**: Displays 5-hour, weekly and monthly usage bars with reset countdowns backed by [OpenCode Go Usage](https://opencode.ai/docs/console/go/#usage). Between live reads, bars advance smoothly using the local spend ledger (5h = 20%, weekly = 50%, monthly = 100% of the monthly allowance) and recalibrate on the next gateway response.
 
@@ -163,8 +165,9 @@ Endpoint editor sections render in order: **Connection → Model and generation 
 | Option | Values / Format | Default | Purpose |
 | :--- | :--- | :--- | :--- |
 | `protocol` | `chat` / `responses` / `anthropic` / `gemini` | `chat` | Wire protocol family |
+| `accessMode` | `go` / `balance` / `custom` | Inferred from URL & `billing` | Top-level connection tab (`custom` locks auth to `api-key`) |
 | `billing` | `go` / `balance` | Inferred from URL (bare root → `go`) | Account billed |
-| `goPlan` | `go` / `go-plus` / `go-teams` | `go` | Adjusts local allowance estimate limits only |
+| `authMode` | `api-key` / `oauth` | `api-key` | Credentials mode (private key vault / `.env` vs Console multi-workspace browser OAuth) |
 | `attachments` | `auto` / `off` | `auto` | Global native attachment switch |
 | `inputAudio` / `inputVideo` / `inputFiles` | `boolean` | Omitted (auto) | Per-category switches (images share host `multimodal`) |
 | `mirrorGoSpend` | `boolean` | `true` on new Go drafts | Mirror Go equivalent quote into Actual spend |
@@ -186,7 +189,7 @@ Overrides are hot-reloaded behind 5 runtime guardrails (language allowlist, 256 
 | :--- | :--- |
 | `OpenCode usage: HTTP 401` | Diagnostic shows `[key sent via bearer, N chars]` or `[no key]`. An inference key does not always carry Go usage access — confirm the workspace has a Go subscription or use the key OpenCode uses. The module also retries once with `x-api-key`. |
 | `400 Model is unavailable` | The picked model is not listed on the active billing account (e.g., calling a balance-only model on `go`). Switch `options.billing` or pick an available model. |
-| Audio/Video switches disabled | Audio and video require explicit `options.protocol: gemini` plus model declaration; the extension never switches protocols silently. |
+| Audio/Video switches disabled | Switches enable only when both the selected model declares support and the active protocol supports that modality (for example, `anthropic` Messages has no audio block); the extension never switches protocols silently. |
 | Allowance panel not visible | Provider panels render inside the endpoint editor in **Advanced Mode** in the Cortico / Coopanion WebUI. |
 
 ### Known Limitations
@@ -205,9 +208,9 @@ Overrides are hot-reloaded behind 5 runtime guardrails (language allowlist, 256 
 | `src/protocol-contract.ts` / `src/signatures.ts` / `src/salvage.ts` | Documented thinking tables, bounded Gemini `thoughtSignature` store and stream-interruption `fallback` |
 | `src/attachments.ts` / `src/attachment-window.ts` / `src/images.ts` | Latest-batch attachment window, header sniffing, image dimension limits and text fallback |
 | `src/catalog.ts` / `src/model-metadata.ts` / `src/pricing.ts` / `src/meters.ts` | Three-tier model catalog (dedupe/backoff/degrade), conditional price evaluator and billed meters |
-| `src/http.ts` / `src/identity.ts` / `src/rotation.ts` / `src/usage.ts` | Plain-HTTP guard, streaming byte limits, pre-truncation redaction, `x-opencode-session`, key rotation and Go usage client |
+| `src/http.ts` / `src/identity.ts` / `src/api-key.ts` / `src/oauth.ts` / `src/rotation.ts` / `src/usage.ts` | Plain-HTTP guard, streaming byte limits, pre-truncation redaction, `x-opencode-session`, private API key vault, multi-workspace Console OAuth (`x-org-id`), key rotation and Go usage client |
 | `src/locales/` & `src/strings.ts` | Flat JSON locale dictionaries and 5-guardrail external translation loader |
-| `src/webui/` & `dist/webui.{js,css}` | Host-blended WebUI panels (allowance + model inputs/pricing) and prebuilt browser bundles |
+| `src/webui/` & `dist/webui.{js,css}` | 3-tab connection switchboard, dual-layer allowance panel, read-only official pricing ledger and Sakura Night Letters hand-drawn icon subset |
 | `scripts/` & `docs/protocol-compatibility.md` | Deterministic WebUI builder, real `.tgz` release verifier and 4-protocol compatibility record |
 
 ### Local Verification
@@ -240,18 +243,15 @@ pnpm check:extension <extension-dir>
 <summary>✨ Unnori's Cortico Extension Suite</summary>
 
 <!-- UNNORI-SUITE-EN:START -->
-| Category | Extension | Marketplace Package | Overview | Links |
-| :--- | :--- | :--- | :--- | :---: |
-| Companion | Message in a Bottle | `cortico-world-bottle` | Seaside bottle-letter & short-note mailbox with your companion | [GitHub](https://github.com/Unnori/cortico-world-bottle-client) / [npm](https://www.npmjs.com/package/cortico-world-bottle) |
-| Game | Dancing Line | `cortico-world-dancingline` | Reversible Steam companion & bilingual bubble overlay | [GitHub](https://github.com/Unnori/cortico-world-dancingline) / [npm](https://www.npmjs.com/package/cortico-world-dancingline) |
-| Game | Steam Companion | `cortico-world-steam` | Steam presence, stats & gaming companion World | [GitHub](https://github.com/Unnori/cortico-world-steam) / [npm](https://www.npmjs.com/package/cortico-world-steam) |
-| Game | PEAK Companion | `cortico-world-peak` | In-game PEAK climbing & rescue companion Mod (WIP) | WIP |
-| Messaging | WeChat ClawBot | `cortico-world-wechat-claw` | WeChat desktop observation & message bridge | [GitHub](https://github.com/Unnori/cortico-world-wechat-claw) / [npm](https://www.npmjs.com/package/cortico-world-wechat-claw) |
-| Messaging | WeCom | `cortico-world-wecom` | Bidirectional WeCom app & service messaging World | [GitHub](https://github.com/Unnori/cortico-world-wecom) / [npm](https://www.npmjs.com/package/cortico-world-wecom) |
-| Tools | Office | `cortico-world-office` | Document & workspace collaboration boundary World | [GitHub](https://github.com/Unnori/cortico-world-office) / [npm](https://www.npmjs.com/package/cortico-world-office) |
-| Tools | OpenCode Quota | `cortico-world-opencode-quota` | Usage & quota status diagnostics panel | [GitHub](https://github.com/Unnori/cortico-world-opencode-quota) / [npm](https://www.npmjs.com/package/cortico-world-opencode-quota) |
-| Provider | Gemini Gateway | `cortico-provider-gemini-gateway` | Lightweight multi-mode Gemini API gateway | [GitHub](https://github.com/Unnori/cortico-provider-gemini-gateway) / [npm](https://www.npmjs.com/package/cortico-provider-gemini-gateway) |
-| Provider | **OpenCode Provider** | `cortico-provider-opencode` | OpenCode-compatible model endpoint provider | **[You are here]** |
+<p align="center">
+  <a href="https://readme.sqnori.com/suite?lang=en&amp;from=cortico-provider-opencode">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/suite?current=cortico-provider-opencode&amp;mode=dark&amp;lang=en" />
+      <img src="https://readme.sqnori.com/svg/suite?current=cortico-provider-opencode&amp;mode=light&amp;lang=en" alt="Unnori's Cortico Extension Suite (Live Directory)" width="100%" />
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>Live cloud directory — click the card above to open clickable GitHub &amp; npm links at <a href="https://readme.sqnori.com/suite?lang=en&amp;from=cortico-provider-opencode">readme.sqnori.com/suite</a>.</sub></p>
 <!-- UNNORI-SUITE-EN:END -->
 
 </details>

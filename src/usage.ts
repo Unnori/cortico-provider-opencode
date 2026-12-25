@@ -79,6 +79,7 @@ export async function readUsage(
   apiKey: string | undefined,
   session: string,
   signal?: AbortSignal,
+  extraHeaders?: Readonly<Record<string, string>>,
 ): Promise<GoUsage> {
   const url = usageUrl(gateway);
   const preferred = accepted.get(gateway.root);
@@ -88,7 +89,12 @@ export async function readUsage(
   const requestSignal = auxiliarySignal(signal);
   for (const [id, header] of variants) {
     const response = await fetch(url, {
-      headers: { Accept: 'application/json', ...identityHeaders(session), ...(apiKey ? header(apiKey) : {}) },
+      headers: {
+        Accept: 'application/json',
+        ...extraHeaders,
+        ...identityHeaders(session),
+        ...(apiKey ? header(apiKey) : {}),
+      },
       signal: requestSignal,
       redirect: 'error',
     });
@@ -133,12 +139,19 @@ export function advancePercent(spend: Readonly<Record<string, number>>, window: 
 /** Dollars this process spent per model since the last successful read. */
 export type LocalSpend = Readonly<Record<string, number>>;
 
-/** What the allowance panel can ask one endpoint, carried on `ProviderInstance.control`. */
+/** What the allowance & connection panels can ask one endpoint, carried on `ProviderInstance.control`. */
 export interface UsageControl {
   facts?(model: string): import('./model-metadata.ts').ModelFacts | undefined;
+  catalogFetchedAt?(): string | null;
+  refreshCatalog?(): Promise<number>;
+  apiKeyVault?: import('./api-key.ts').ApiKeyVault;
+  apiKeyStatus?(): { configured: boolean; source: 'stored' | 'env' | 'none'; hint?: string };
+  oauth?: import('./oauth.ts').OpenCodeOAuth;
+  inspectWorkspace?(): Promise<import('./oauth.ts').ConsoleCredentialInfo | null>;
+  detectedGoPlan?(): 'go' | 'go-plus' | 'go-teams' | undefined;
   /** Reads the gateway's allowance windows and clears the local ledger. */
   read(): Promise<GoUsage>;
-  /** Whether the endpoint's key is readable right now; the panel asks before spending a request. */
+  /** Whether the endpoint's active credential is readable right now; the panel asks before spending a request. */
   hasKey(): boolean;
   /** Dollars this process spent per model since the last read. */
   spend(): LocalSpend;

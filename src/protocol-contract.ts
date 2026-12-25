@@ -22,8 +22,11 @@ const RESPONSE_TEXT = new Set(('plain markdown xml csv tsv x-iif x-shellscript x
 
 export function protocolAccepts(protocol: Protocol, mime: string): boolean {
   if (mime.startsWith('image/')) return protocol === 'gemini' || STANDARD_IMAGES.has(mime);
-  // User-selected policy: audio/video stay exclusive to native Gemini.
-  if (/^(audio|video)\//.test(mime)) return protocol === 'gemini';
+  // Upstream @opencode/ai wire support (always intersected with each model's declared MIME list):
+  // - Audio: Chat (`input_audio`), Responses (`input_audio`), Gemini (`inlineData`); Messages has no audio block.
+  // - Video: Chat (`video_url`), Responses (`input_video`), Messages (`video`), Gemini (`inlineData`).
+  if (mime.startsWith('audio/')) return protocol !== 'anthropic';
+  if (mime.startsWith('video/')) return true;
   if (protocol === 'gemini') return true; // Caller must also check the model MIME declaration.
   if (protocol === 'chat') return mime === 'application/pdf';
   if (protocol === 'anthropic') return mime === 'application/pdf' || mime === 'text/plain';
@@ -36,6 +39,8 @@ const GEMINI_LEVELS: Record<string, readonly string[]> = {
   'gemini-4-carbon': ['low', 'medium', 'high'],
   'gemini-4-argon': ['low', 'medium', 'high'],
   'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-helium': ['minimal', 'low', 'medium', 'high', 'xhigh'],
   'gemini-3.8-flash': ['low', 'medium', 'high'],
   'gemini-3.6-flash': ['minimal', 'low', 'medium', 'high'],
   'gemini-3.5-flash-lite': ['minimal', 'low', 'medium', 'high'],

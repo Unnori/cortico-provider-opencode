@@ -25,9 +25,9 @@ import { RequestIdentity, type RequestCredentials } from './identity.ts';
 import { DEFAULT_EFFORT } from './options.ts';
 import type { LocalSpend } from './usage.ts';
 import { GenerationError } from 'cortico/core/generation.ts';
-import { chatMediaParts, prepareAttachments, type AttachmentPolicy } from './attachments.ts';
+import { chatMediaParts, prepareAttachments, responsesMediaParts, type AttachmentPolicy } from './attachments.ts';
 import { applyGatewayMeters } from './meters.ts';
-import { salvagePartial } from './salvage.ts';
+import { producedText, salvagePartial } from './salvage.ts';
 import { chatImageCount, mediaForRequest, requestImageCount, sanitizeNativeImages } from './images.ts';
 import { chatToolMedia } from './protocol-contract.ts';
 import { EXTERNAL_EVENT_FRAME } from './attachment-window.ts';
@@ -169,11 +169,11 @@ export class OpenCodeChat extends OpenAIHttpClient {
    * key hands the attempt to the next one instead of failing the turn.
    */
   protected override async onAuthError(): Promise<boolean> {
-    return this.identity.keyRefused();
+    return this.identity.authRefused();
   }
 
   override respond(request: Request, options: GenerateOptions = {}): Promise<Generation> {
-    return this.identity.run(options.sessionId, () => super.respond(request, options));
+    return this.identity.runAsync(options.sessionId, () => super.respond(request, options));
   }
 
   protected override responseAssembly(request: Request): ResponseAssembly {
@@ -193,6 +193,7 @@ export class OpenCodeChat extends OpenAIHttpClient {
           renderMessagesWithMedia(history, mediaForRequest(this.media, chatImageCount(history)), {
             keepReasoning: spec.thinking,
           }),
+          spec.model,
         ),
       ),
     };
@@ -228,20 +229,24 @@ export class OpenCodeResponses extends ResponsesProvider {
 
   /** Answering true makes the framework retry once, with the next key in the header. */
   protected override async onAuthError(): Promise<boolean> {
-    return this.identity.keyRefused();
+    return this.identity.authRefused();
   }
 
   override respond(request: Request, options: GenerateOptions = {}): Promise<Generation> {
-    return this.identity.run(options.sessionId, () => super.respond(request, options));
+    return this.identity.runAsync(options.sessionId, () => super.respond(request, options));
   }
 
   protected override buildResponseBody(request: Request, options: GenerateOptions): Record<string, unknown> {
     const opts = this.responseOptions;
-    return buildResponsesBody(request, options, {
+    const body = buildResponsesBody(request, options, {
       media: mediaForRequest(opts.media, requestImageCount(request, options)),
       keepThinking: opts.keepThinking, reasoningReplay: opts.reasoningReplay,
       syntheticReasoningText: opts.syntheticReasoningText, sendSyntheticReasoning: opts.sendSyntheticReasoning,
     }, opts.extraBody);
+    if (Array.isArray(body.input)) {
+      body.input = responsesMediaParts(body.input as Array<Record<string, any>>);
+    }
+    return body;
   }
 
   protected override headers(): Record<string, string> {
@@ -254,12 +259,25 @@ export class OpenCodeResponses extends ResponsesProvider {
  * Go's equivalent USD charges track allowance consumption. A charge whose amount is unknown
  * contributes nothing rather than a guess.
  */
+export type DetectedGoPlan = 'go' | 'go-plus' | 'go-teams';
+
 export class SpendLedger {
   private readonly byModel = new Map<string, number>();
+  private plan?: DetectedGoPlan;
 
   add(model: string, usd: number): void {
     if (!model || !Number.isFinite(usd) || usd <= 0) return;
     this.byModel.set(model, (this.byModel.get(model) ?? 0) + usd);
+  }
+
+  observePlan(billingSource: unknown): void {
+    if (billingSource === 'go' || billingSource === 'go-plus' || billingSource === 'go-teams') {
+      this.plan = billingSource;
+    }
+  }
+
+  detectedPlan(): DetectedGoPlan | undefined {
+    return this.plan;
   }
 
   snapshot(): LocalSpend {
@@ -297,6 +315,7 @@ export class OpenCodeProvider extends BaseProvider {
       baseUrl: opts.baseUrl,
       apiKey: opts.apiKey,
       keyCursor: opts.keyCursor,
+      oauth: opts.oauth,
       log: opts.log,
       media: opts.media,
     };
@@ -321,13 +340,13 @@ export class OpenCodeProvider extends BaseProvider {
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (recoverGemini && error instanceof GenerationError && error.cause instanceof GeminiMalformedResponse) {
-        if (error.partial?.output.length) return incompleteGeminiResponse(request, error, error.cause);
+        if (producedText(error.partial)) return incompleteGeminiResponse(request, error, error.cause);
         const textOnly = Boolean(policy && prepared?.hashes.length);
         const fallback = textOnly && policy ? prepareAttachments(request, original, policy, true).options : options;
         this.log.warn('opencode: retrying malformed Gemini response', { model: request.model, textOnly, delayMs: 1000 });
         return this.retry(request, fallback, error, true, 1000);
       }
-      const mediaRejected = error instanceof GenerationError && !error.partial?.output?.length && (
+      const mediaRejected = error instanceof GenerationError && !producedText(error.partial) && (
         error.status === 413
         || ([400, 415, 422].includes(error.status)
           && !isOpenCodeContextOverflow(error)
@@ -368,7 +387,7 @@ export class OpenCodeProvider extends BaseProvider {
       if (!(error instanceof GenerationError)) throw error;
       const combined = new GenerationError(error.message, [...first.attempts, ...error.attempts],
         error.partial, error.origin, error.status, error.body, { cause: error.cause });
-      if (recoverGemini && !options.signal?.aborted && error.cause instanceof GeminiMalformedResponse) {
+      if (recoverGemini && !options.signal?.aborted && error.cause instanceof GeminiMalformedResponse && producedText(combined.partial)) {
         return incompleteGeminiResponse(request, combined, error.cause);
       }
       throw combined;
@@ -403,7 +422,10 @@ export class OpenCodeProvider extends BaseProvider {
       const parts = item.type === 'message' ? item.content : item.type === 'function_call_output' ? item.output : undefined;
       if (!Array.isArray(parts)) continue;
       for (const part of parts) {
-        if (part.type === 'input_image') mediaTypes.add('image');
+        const partType = (part as { type?: string }).type;
+        if (partType === 'input_image') mediaTypes.add('image');
+        if (partType === 'input_audio') mediaTypes.add('audio');
+        if (partType === 'input_video') mediaTypes.add('video');
         if (part.type === 'input_file' && 'file_data' in part && part.file_data) {
           const match = /^data:(audio|video)\//.exec(part.file_data);
           if (match) mediaTypes.add(match[1]);
@@ -418,7 +440,9 @@ export class OpenCodeProvider extends BaseProvider {
     for (const attempt of generation.attempts) {
       // A Go request can fall back to Console credit without using any Go allowance.
       const native = attempt.meters.native as { opencode?: { billing_source?: string } } | null;
-      if (native?.opencode?.billing_source === 'balance') continue;
+      const source = native?.opencode?.billing_source;
+      this.ledger.observePlan(source);
+      if (source === 'balance') continue;
       for (const charge of attempt.charges ?? []) {
         if (charge.quote.basis !== 'equivalent' || charge.quote.currency !== 'USD' || charge.amount === null) continue;
         usd += charge.amount;
